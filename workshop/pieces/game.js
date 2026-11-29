@@ -41,17 +41,29 @@ function text(str, x, y, s = 1, col = '#fff', align = 'left', shadow = '#000') {
 function ctxSwap(g, fn) { const keep = X; X = g; try { fn(); } finally { X = keep; } }
 
 // ---------- audio: SFX + music (all original, synthesized live with WebAudio) ----------
-let ac = null, muted = false, sfxBus = null, musicBus = null, noiseBuf = null;
-const MUSIC_VOL = 0.3; // music bus level; SFX bus is 1.3 so hits stay on top
+let ac = null, muted = false, sfxBus = null, musicBus = null, noiseBuf = null, master = null;
+// Levels (Nov 29 PM): the old mix was MUSIC_VOL 0.3 x voice levels of 0.016-0.07 = peaks ~0.02 on the lead,
+// and most energy sat in a 40-140Hz kick + 73Hz bass that phone speakers can't reproduce -> "barely audible".
+const MUSIC_VOL = 1.0, SFX_VOL = 1.6;
+function buildAudioGraph(c) { // shared by the live game and the offline preview renderer
+  master = c.createDynamicsCompressor(); // glue + stops clipping now that everything is louder
+  master.threshold.value = -14; master.knee.value = 8; master.ratio.value = 4; master.attack.value = 0.004; master.release.value = 0.2;
+  const out = c.createGain(); out.gain.value = 1.1; master.connect(out);
+  const lim = c.createDynamicsCompressor(); // brickwall-ish safety limiter: loud but never clips
+  lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
+  out.connect(lim); lim.connect(c.destination);
+  sfxBus = c.createGain(); sfxBus.gain.value = SFX_VOL; sfxBus.connect(master);
+  musicBus = c.createGain(); musicBus.gain.value = muted ? 0 : MUSIC_VOL; musicBus.connect(master);
+  noiseBuf = c.createBuffer(1, c.sampleRate * 0.5, c.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
 function audioInit() { // only ever called from a user gesture (iOS rule)
   if (!ac) {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {} // iOS 17+: don't let the ringer switch silence Web Audio
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    sfxBus = ac.createGain(); sfxBus.gain.value = 1.3; sfxBus.connect(ac.destination);
-    musicBus = ac.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(ac.destination); // music sits under SFX
-    noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
-    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    buildAudioGraph(ac);
   }
-  if (ac.state === 'suspended' && !document.hidden) ac.resume();
+  if (ac.state !== 'running' && !document.hidden) ac.resume();
   if (!Music.playing && !muted) Music.play(Music.wanted);
 }
 function snd(f = 440, d = 0.06, type = 'square', v = 0.05, slide = 0) {
@@ -62,7 +74,7 @@ function snd(f = 440, d = 0.06, type = 'square', v = 0.05, slide = 0) {
     o.connect(g); g.connect(sfxBus); o.start(); o.stop(ac.currentTime + d);
   } catch (e) {}
 }
-function setMuted(m) { muted = m; if (ac) { musicBus.gain.setTargetAtTime(m ? 0 : MUSIC_VOL, ac.currentTime, 0.05); if (!m && !Music.playing) Music.play(Music.wanted); } const b = document.getElementById('bM'); if (b) b.textContent = m ? 'SOUND OFF' : 'SOUND ON'; }
+function setMuted(m) { muted = m; if (ac) { musicBus.gain.setTargetAtTime(m ? 0 : MUSIC_VOL, ac.currentTime, 0.03); if (!m && !Music.playing) Music.play(Music.wanted); } const b = document.getElementById('bM'); if (b) b.textContent = m ? 'SOUND OFF' : 'SOUND ON'; }
 
 // ---- music tracks are pure data; a later stage just adds a TRACKS entry and calls Music.play('name') ----
 const mtof = n => 440 * Math.pow(2, (n - 69) / 12);
@@ -83,44 +95,81 @@ const TRACKS = {
       [[0,85,8],[8,81,8]],
     ],
     drums: { kick: 'x.....x.x.....x.', snare: '....x.......x..x', hat: 'x.x.x.x.x.x.x.x.', open: '..............x.' },
-    leadVoice: { type: 'fm', ratio: 2, index: 1.6, vol: 0.05, echo: 0.35 },
-    arp: { vol: 0.016, oct: 12 }, pad: { vol: 0.018, cutoff: 1400 }, bass: { vol: 0.07 },
+    leadVoice: { type: 'fm', ratio: 2, index: 1.8, vol: 0.2, echo: 0.35 },
+    arp: { vol: 0.055, oct: 12 }, pad: { vol: 0.04, cutoff: 1800 }, bass: { vol: 0.17, cut: 1200, wave: 'sawtooth' },
+    mix: { kick: 0.42, snare: 0.26, hat: 0.075, open: 0.06 },
+  },
+  // Stage 2 "Deck 7" space station — E minor, slower float, big echo arp, sparse lead. Same loudness as downtown.
+  station: {
+    bpm: 108,
+    chords: [[40,[64,67,71]],[36,[60,64,67]],[38,[62,66,69]],[35,[59,62,66]], [40,[64,67,71]],[33,[57,60,64]],[36,[60,64,67]],[35,[59,63,66]]],
+    lead: [
+      [[0,76,6],[6,79,2],[8,83,8]],
+      [[0,84,4],[4,83,4],[8,79,8]],
+      [[0,81,6],[6,78,2],[8,74,4],[12,76,4]],
+      [[0,78,12],[12,79,4]],
+      [[0,88,4],[4,86,4],[8,83,8]],
+      [[0,84,6],[6,81,2],[8,76,8]],
+      [[0,79,4],[4,81,4],[8,83,4],[12,84,4]],
+      [[0,83,8],[8,87,8]],
+    ],
+    drums: { kick: 'x.......x.x.....', snare: '....x.......x...', hat: '..x...x...x...x.', open: '......x.......x.' },
+    leadVoice: { type: 'fm', ratio: 3, index: 1.2, vol: 0.19, echo: 0.5 },
+    arp: { vol: 0.065, oct: 12 }, pad: { vol: 0.05, cutoff: 2200 }, bass: { vol: 0.16, cut: 900, wave: 'square' },
+    mix: { kick: 0.4, snare: 0.22, hat: 0.07, open: 0.055 },
+  },
+  // Station "creepy zones": same family (same tempo, root and bar grid, so it crossfades in phase) but darker:
+  // flattened/diminished chords, lead dropped an octave and thinned out, heartbeat kick, no snare, ticking hats, colder pad.
+  station_creepy: {
+    bpm: 108,
+    chords: [[40,[64,67,70]],[36,[60,63,66]],[38,[62,65,68]],[35,[59,62,65]], [40,[64,67,70]],[33,[57,60,63]],[36,[60,63,66]],[35,[59,62,65]]],
+    lead: [
+      [[0,64,8],[12,63,4]],
+      [[0,60,12]],
+      [[4,62,4],[8,58,8]],
+      [[0,59,16]],
+      [[0,71,6],[8,70,8]],
+      [[0,67,12]],
+      [[4,66,4],[8,63,8]],
+      [[0,64,8],[8,63,8]],
+    ],
+    drums: { kick: 'x..x............', snare: '................', hat: '.......x.......x', open: '............x...' },
+    leadVoice: { type: 'fm', ratio: 3.5, index: 2.4, vol: 0.2, echo: 0.65 },
+    arp: { vol: 0.05, oct: 24, sparse: true }, pad: { vol: 0.06, cutoff: 900 }, bass: { vol: 0.17, cut: 600, wave: 'triangle' },
+    mix: { kick: 0.45, snare: 0, hat: 0.06, open: 0.07 },
   },
   // underground: { ... }  <- future reptile-tunnel stage drops in here
 };
-const Music = {
-  wanted: 'downtown', playing: false, track: null, step: 0, nextT: 0, timer: null, delay: null,
-  play(name) {
-    if (!ac || muted) { this.wanted = name; return; }
-    this.stop(); this.wanted = name; this.track = TRACKS[name]; if (!this.track) return;
-    if (!this.delay) { // spacey echo send
-      this.delay = ac.createDelay(1); const fb = ac.createGain(), lp = ac.createBiquadFilter(), wet = ac.createGain();
-      lp.type = 'lowpass'; lp.frequency.value = 2200; fb.gain.value = 0.38; wet.gain.value = 0.6;
-      this.delay.connect(lp); lp.connect(fb); fb.connect(this.delay); lp.connect(wet); wet.connect(musicBus);
-    }
-    this.delay.delayTime.value = (60 / this.track.bpm) * 0.75; // dotted-8th echo
-    this.step = 0; this.nextT = ac.currentTime + 0.08; this.playing = true;
-    this.timer = setInterval(() => this.tick(), 25); // lookahead scheduler: light on phones
-  },
-  stop() { if (this.timer) clearInterval(this.timer); this.timer = null; this.playing = false; },
+// One MusicPlayer per playing track, each with its own gain so two can overlap during a crossfade.
+function MusicPlayer(track, startT, startStep) {
+  this.track = track; this.step = startStep || 0; this.nextT = startT; this.timer = null;
+  this.bus = ac.createGain(); this.bus.gain.value = 1; this.bus.connect(musicBus);
+  this.delay = ac.createDelay(1); const fb = ac.createGain(), lp = ac.createBiquadFilter(), wet = ac.createGain();
+  lp.type = 'lowpass'; lp.frequency.value = 2200; fb.gain.value = 0.38; wet.gain.value = 0.6; this.delay.delayTime.value = (60 / track.bpm) * 0.75; // dotted-8th echo
+  this.delay.connect(lp); lp.connect(fb); fb.connect(this.delay); lp.connect(wet); wet.connect(this.bus);
+}
+MusicPlayer.prototype = {
+  start() { this.timer = setInterval(() => this.tick(), 25); }, // lookahead scheduler: light on phones
+  stop() { if (this.timer) clearInterval(this.timer); this.timer = null; },
   tick() {
     if (!ac || ac.state !== 'running') return;
     const T = this.track, sd = 60 / T.bpm / 4;
+    if (this.nextT < ac.currentTime - 0.5) this.nextT = ac.currentTime + 0.05; // resumed after a pause: don't machine-gun missed notes
     while (this.nextT < ac.currentTime + 0.12) { this.playStep(this.step, this.nextT, sd); this.step = (this.step + 1) % (T.chords.length * 16); this.nextT += sd; }
   },
   playStep(i, t, sd) {
     const T = this.track, bar = (i / 16) | 0, st = i % 16, [root, ch] = T.chords[bar];
-    const D = T.drums;
-    if (D.kick[st] === 'x') this.kick(t);
-    if (D.snare[st] === 'x' && !(st === 15 && bar % 2 === 0)) this.noise(t, 0.12, 1800, 'bandpass', 0.09);
-    if (D.hat[st] === 'x') this.noise(t, 0.03, 8000, 'highpass', 0.025);
-    if (D.open[st] === 'x' && bar >= 4) this.noise(t, 0.16, 7000, 'highpass', 0.025);
-    if (st % 2 === 0) this.tone(t, mtof(root + (st % 8 === 6 ? 12 : 0)), sd * 1.6, 'square', T.bass.vol, 500); // driving bass 8ths
-    this.tone(t, mtof(ch[st % 3] + T.arp.oct + (st % 6 >= 3 ? 12 : 0)), sd * 0.9, 'triangle', T.arp.vol, 4000, true); // sparkle arp -> echo
+    const D = T.drums, X = T.mix;
+    if (D.kick[st] === 'x') this.kick(t, X.kick);
+    if (X.snare && D.snare[st] === 'x' && !(st === 15 && bar % 2 === 0)) this.noise(t, 0.13, 1800, 'bandpass', X.snare);
+    if (D.hat[st] === 'x') this.noise(t, 0.03, 8000, 'highpass', X.hat);
+    if (D.open[st] === 'x' && bar >= 4) this.noise(t, 0.16, 7000, 'highpass', X.open);
+    if (st % 2 === 0) this.tone(t, mtof(root + 12 + (st % 8 === 6 ? 12 : 0)), sd * 1.6, T.bass.wave, T.bass.vol, T.bass.cut); // driving bass 8ths, an octave up so phone speakers carry it
+    if (!T.arp.sparse || st % 4 === 0) this.tone(t, mtof(ch[st % 3] + T.arp.oct + (st % 6 >= 3 ? 12 : 0)), sd * 0.9, 'triangle', T.arp.vol, 4000, true); // sparkle arp -> echo
     if (st === 0) for (const n of ch) { this.pad(t, mtof(n), sd * 16, T.pad); }
     for (const [s0, n, len] of T.lead[bar]) if (s0 === st) this.fm(t, mtof(n), sd * len, T.leadVoice);
   },
-  out(g, echo) { g.connect(musicBus); if (echo && this.delay) { const s = ac.createGain(); s.gain.value = echo; g.connect(s); s.connect(this.delay); } },
+  out(g, echo) { g.connect(this.bus); if (echo && this.delay) { const s = ac.createGain(); s.gain.value = echo; g.connect(s); s.connect(this.delay); } },
   tone(t, f, d, type, v, cut, echo) {
     const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
     o.type = type; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = cut;
@@ -133,8 +182,7 @@ const Music = {
     mg.gain.setValueAtTime(f * V.index, t); mg.gain.exponentialRampToValueAtTime(f * 0.2, t + d);
     m.connect(mg); mg.connect(c.frequency);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(V.vol, t + 0.01); g.gain.setValueAtTime(V.vol * 0.8, t + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0005, t + d);
-    // gentle vibrato for "space"
-    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.5; lg.gain.value = f * 0.006; lfo.connect(lg); lg.connect(c.frequency);
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.5; lg.gain.value = f * 0.006; lfo.connect(lg); lg.connect(c.frequency); // vibrato for "space"
     c.connect(g); this.out(g, V.echo); [c, m, lfo].forEach(o => { o.start(t); o.stop(t + d + 0.03); });
   },
   pad(t, f, d, P) {
@@ -143,10 +191,49 @@ const Music = {
     for (const det of [-7, 7]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(t + d + 0.05); }
     lp.connect(g); this.out(g, 0.3);
   },
-  kick(t) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
-    g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + 0.2); },
+  kick(t, v) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + 0.2);
+    this.noise(t, 0.012, 3000, 'bandpass', v * 0.5); }, // click so the kick is audible on phone speakers
   noise(t, d, f, type, v) { const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; fl.type = type; fl.frequency.value = f;
-    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(fl); fl.connect(g); g.connect(musicBus); s.start(t); s.stop(t + d + 0.02); },
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(fl); fl.connect(g); g.connect(this.bus); s.start(t); s.stop(t + d + 0.02); },
+};
+// Music manager. A stage calls Music.play('name'); zones can call Music.play('variant', 1.5) to crossfade in phase.
+const Music = {
+  wanted: 'downtown', playing: false, cur: null, curName: null, old: [],
+  get track() { return this.cur && this.cur.track; },
+  play(name, fade = 0) {
+    this.wanted = name; if (!ac || muted) return;
+    if (this.curName === name && this.playing) return;
+    const T = TRACKS[name]; if (!T) return;
+    const prev = this.cur; let t0 = ac.currentTime + 0.08, step = 0;
+    if (prev && fade && prev.track.bpm === T.bpm && prev.track.chords.length === T.chords.length) { t0 = prev.nextT; step = prev.step; } // same grid: stay in phase
+    const p = new MusicPlayer(T, t0, step); p.start(); this.cur = p; this.curName = name; this.playing = true;
+    const now = ac.currentTime;
+    if (prev) {
+      if (fade) { p.bus.gain.setValueAtTime(0.0001, now); p.bus.gain.linearRampToValueAtTime(1, now + fade);
+        prev.bus.gain.setValueAtTime(prev.bus.gain.value, now); prev.bus.gain.linearRampToValueAtTime(0.0001, now + fade);
+        setTimeout(() => prev.stop(), fade * 1000 + 300); }
+      else prev.stop();
+    }
+  },
+  stop() { if (this.cur) this.cur.stop(); this.cur = null; this.curName = null; this.playing = false; },
+};
+Music.renderOffline = async function (name, loops = 2, withHits = true) { // preview: same code path, rendered to a WAV (used by the test script)
+  const T = TRACKS[name], sd = 60 / T.bpm / 4, steps = T.chords.length * 16, sr = 44100, len = Math.ceil((steps * loops * sd + 2) * sr);
+  const keep = [ac, master, sfxBus, musicBus, noiseBuf, muted];
+  const off = new OfflineAudioContext(1, len, sr); ac = off; muted = false; buildAudioGraph(off);
+  const mp = new MusicPlayer(T, 0.05, 0);
+  for (let i = 0; i < steps * loops; i++) mp.playStep(i % steps, 0.05 + i * sd, sd);
+  if (withHits) for (let k = 0; k < 6; k++) { const t = 4 + k * 1.3, o = off.createOscillator(), g = off.createGain(); o.type = 'square'; o.frequency.value = 220; g.gain.setValueAtTime(0.05, t); g.gain.linearRampToValueAtTime(0, t + 0.05); o.connect(g); g.connect(sfxBus); o.start(t); o.stop(t + 0.06); } // a few "hit" SFX for level comparison
+  const buf = await off.startRendering(); const ch = buf.getChannelData(0);
+  [ac, master, sfxBus, musicBus, noiseBuf, muted] = keep;
+  let peak = 0, sum = 0; for (const v of ch) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+  const n = ch.length, out = new DataView(new ArrayBuffer(44 + n * 2)); const W2 = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  W2(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); W2(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); W2(36, 'data'); out.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[i])) * 32767, true);
+  let bin = ''; const u8 = new Uint8Array(out.buffer); for (let i = 0; i < u8.length; i += 32768) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
+  return { b64: btoa(bin), peak, rms: Math.sqrt(sum / n), secs: n / sr };
 };
 document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume(); }); // pause when tab hidden
 ['pointerdown', 'pointerup', 'keydown', 'touchend'].forEach(ev => addEventListener(ev, audioInit, { capture: true }));
@@ -243,10 +330,13 @@ const DIFF = {
   normal: { name:'NORMAL', col:'#fd4', hp:1.0,  dmg:1.0, cd:1.0, spd:1.0,  maxAtk:2, breather:0.35, extra:0, life:600 },
   hard:   { name:'HARD',   col:'#f55', hp:1.35, dmg:1.5, cd:0.65,spd:1.2,  maxAtk:3, breather:0.15, extra:1, life:360 },
 };
-const ENEMY = {
-  grunt:   { hp:30,  dmg:8,  spd:0.75, reach:20, wind:18, cd:80,  pieces:3,  score:100, scale:1 },
-  spitter: { hp:24,  dmg:7,  spd:0.65, reach:0,  wind:26, cd:120, pieces:4,  score:150, scale:1 },
-  brute:   { hp:200, dmg:16, spd:0.45, reach:36, wind:40, cd:110, pieces:14, score:1000, scale:1.35, armor:true },
+const ENEMY = { // ai: melee | ranged | boss ; hop: can jump onto boxes
+  grunt:    { hp:30,  dmg:8,  spd:0.75, reach:20, wind:18, cd:80,  pieces:3,  score:100,  scale:1,    ai:'melee',  hop:true },
+  spitter:  { hp:24,  dmg:7,  spd:0.65, reach:0,  wind:26, cd:120, pieces:4,  score:150,  scale:1,    ai:'ranged' },
+  brute:    { hp:200, dmg:16, spd:0.45, reach:36, wind:40, cd:110, pieces:14, score:1000, scale:1.35, ai:'boss', armor:true },
+  worm:     { hp:28,  dmg:8,  spd:0.8,  reach:20, wind:16, cd:80,  pieces:3,  score:120,  scale:1,    ai:'melee',  hop:true },
+  spitworm: { hp:22,  dmg:7,  spd:0.65, reach:0,  wind:26, cd:120, pieces:4,  score:160,  scale:1,    ai:'ranged' },
+  loam:     { hp:460, dmg:15, spd:0.55, reach:34, wind:30, cd:70,  pieces:20, score:3000, scale:1.3,  ai:'loam', armor:true, name:'CAPTAIN LOAM' }, // station end boss (original)
 };
 const FIGHTERS = [
   { id:'human', name:'EARTHLING', sub:'HUMAN', spd:1.3, jump:4.4, grav:0.26, hp:100, pow:3, rng:2, sp:'BOOMBOX BLAST', col:'#e33',
@@ -262,8 +352,14 @@ const FIGHTERS = [
 // ---------- sprite builder (two-pass outline) ----------
 let PARTS = [];
 const P = (x, y, w, h, c) => PARTS.push([x, y, w, h, c]);
+let ROT = 0; // set by lyingRot() right before a flush: knocked-down / KO bodies lie flat
+function lyingRot(e) {
+  if (e.st === 'down' || e.st === 'dead' || e.st === 'ko') { const air = e.z > groundAt(e.x || 0, e.d || 0) + 1; return -e.face * Math.PI / 2 * (air ? Math.min(1, (e.t || 0) / 12) : 1); }
+  if (e.st === 'getup') return -e.face * Math.PI / 2 * Math.max(0, 1 - e.t / 16);
+  return 0;
+}
 function flush(sx, sy, face, scale = 1, flash = false, alpha = 1) {
-  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(sx, sy); ctx.scale(face * scale, scale);
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(sx, sy - (ROT ? Math.abs(Math.sin(ROT)) * 6 * scale : 0)); if (ROT) ctx.rotate(ROT); ctx.scale(face * scale, scale); ROT = 0;
   ctx.fillStyle = '#120a1c';
   for (const p of PARTS) ctx.fillRect(p[0] - 1, p[1] - 1, p[2] + 2, p[3] + 2);
   for (const p of PARTS) { ctx.fillStyle = flash ? '#fff' : p[4]; ctx.fillRect(p[0], p[1], p[2], p[3]); }
@@ -275,7 +371,7 @@ function pose(e) {
   const bob = e.st === 'idle' ? (Math.sin(e.anim * 0.08) > 0 ? 0 : 1) : (e.st === 'walk' ? (Math.abs(walk) > 0.7 ? 1 : 0) : 0);
   let arm = 0; // 0 rest, 1 extended
   if (e.st === 'atk' || e.st === 'airatk' || e.st === 'eatk') arm = 1;
-  return { sw: Math.round(walk * 3), bob, arm, air: e.z > 0.5, hurt: e.st === 'hurt' || e.st === 'stun', wind: e.st === 'wind', spc: e.st === 'spc' };
+  return { sw: Math.round(walk * 3), bob, arm, air: e.z > (e.gh || 0) + 0.5 && e.st !== 'down', hurt: e.st === 'hurt' || e.st === 'stun', wind: e.st === 'wind', spc: e.st === 'spc' };
 }
 function legs(o, k, colL, colS, legH, gap, w = 3) {
   if (k.air) { P(-gap - w + 1, -legH + 2, w, legH - 4, colL); P(gap, -legH + 1, w, legH - 5, colL); P(-gap - w, -4, w + 2, 2, colS); P(gap + 1, -5, w + 2, 2, colS); return; }
@@ -361,6 +457,7 @@ function drawNordic(e, k) {
   }
 }
 function drawFighter(id, e, sx, sy, face, flash, alpha = 1) {
+  const rot = lyingRot(e);
   const k = pose(e); const b = k.bob; const lean = k.hurt ? -2 : (k.arm ? 1 : 0);
   if (id === 'human') {
     const skin = '#e0a878', jean = '#2c4a9a', jacket = '#4a78d0';
@@ -393,9 +490,11 @@ function drawFighter(id, e, sx, sy, face, flash, alpha = 1) {
     if (k.arm) { P(4 + lean, -16 + b, 8, 2, skin); P(12 + lean, -18 + b, 4, 5, '#e8f'); }
     else P(4 + lean, -17 + b, 2, 7, skin);
   } else if (id === 'nordic') { drawNordic(e, k); }
-  flush(sx, sy, face, ACTOR, flash, alpha);
+  ROT = rot; flush(sx, sy, face, ACTOR, flash, alpha);
 }
 function drawEnemy(e, sx, sy, face, flash, alpha) {
+  const rot = lyingRot(e); if (e.st === 'hurt' && e.t > 6) sx += (e.t % 4 < 2 ? 1 : -1); // flinch shake
+  if (WORMS[e.type]) { WORMS[e.type](e, pose(e)); ROT = rot; return flush(sx, sy, face, ENEMY[e.type].scale * ACTOR, flash, alpha); }
   const k = pose(e); const b = k.bob; const lean = k.hurt ? -2 : k.wind ? -1 : (k.arm ? 2 : 0);
   if (e.type === 'grunt') {
     const sc = '#4caa3c', dk = '#2d6e2a';
@@ -426,7 +525,7 @@ function drawEnemy(e, sx, sy, face, flash, alpha) {
     if (k.arm) { P(5 + lean, -24 + b, 12, 5, sc); P(16 + lean, -26 + b, 6, 8, ar); }
     else { P(5 + lean, -28 + b + up, 5, 12, sc); P(5 + lean, -18 + b + up * 2, 6, 6, ar); }
   }
-  flush(sx, sy, face, ENEMY[e.type].scale * ACTOR, flash, alpha);
+  ROT = rot; flush(sx, sy, face, ENEMY[e.type].scale * ACTOR, flash, alpha);
 }
 
 // ---------- background (pre-rendered, original) ----------
@@ -479,28 +578,180 @@ const FRONT = mk(WORLD + 40, GROUND, g => {
   ctxSwap(g, () => { text('SCALE-COLA', bx + 56, 30, 2, '#c22', 'left', '#000'); text('NOW 50% MORE LIZARD', bx + 56, 50, 1, '#333', 'left', null); });
 });
 
+// ---------- station sprites (original, code-drawn) ----------
+// Space worms: segmented violet worms that stand up like cobras, one eye-stalk, a round toothy mouth.
+function wormBody(e, k, body, belly, spot, eye) {
+  const a = e.anim || 0, lunge = k.arm ? 6 : 0, rear = k.wind ? -3 : 0;
+  const segs = 6;
+  for (let i = 0; i < segs; i++) { // bottom coil -> neck
+    const w = 13 - i, y = -5 - i * 5, wig = Math.round(Math.sin(a * 0.22 + i * 0.9) * (k.hurt ? 2.5 : 1.4)) + Math.round((lunge + rear) * i / segs);
+    P(-w / 2 + wig - (i === 0 ? 3 : 0), y, w + (i === 0 ? 6 : 0), 6, body); P(-w / 2 + wig + 2, y + 1, Math.max(2, w - 6), 3, belly);
+    if (i % 2) P(-w / 2 + wig + 1, y + 2, 2, 2, spot);
+  }
+  const hx = Math.round(Math.sin(a * 0.22 + 6 * 0.9) * 1.4) + lunge + rear;
+  P(-5 + hx, -42, 13, 11, body); // head
+  P(4 + hx, -40 + (k.arm ? -1 : 0), 6, k.arm ? 9 : 6, '#2a0a1a'); // round mouth
+  P(5 + hx, -40 + (k.arm ? -1 : 0), 1, 1, '#fff'); P(8 + hx, -40 + (k.arm ? -1 : 0), 1, 1, '#fff'); P(5 + hx, (k.arm ? -33 : -36), 1, 1, '#fff'); P(8 + hx, (k.arm ? -33 : -36), 1, 1, '#fff'); // teeth
+  P(-1 + hx, -49, 2, 7, body); P(-3 + hx, -53, 6, 5, eye); P(0 + hx, -52, 2, 2, '#111'); // eye stalk
+}
+const WORMS = {
+  worm: (e, k) => wormBody(e, k, '#8a5ad0', '#c9a8f0', '#f6c', '#ff4'),
+  spitworm: (e, k) => { wormBody(e, k, '#e8822a', '#f8c890', '#7f3', '#bff'); if (k.wind) P(5, -40, 6 + ((e.t >> 2) % 2), 4, '#9f4'); }, // goo bubbling in its mouth
+  // CAPTAIN LOAM: pink worm with a walrus moustache inside a glass bubble helmet, riding a mustard/olive janitor mech
+  // with a green foam tank and hose, hazard stripes, claw hands. (Deliberately not the classic hero suit/head/blaster.)
+  loam: (e, k) => {
+    const a = e.anim || 0, b = k.bob, crouch = k.wind && e.move === 'flop' ? 3 : 0, stomp = k.sw;
+    const MU = '#e0a82a', MD = '#b07e18', OL = '#6e7a3a', GR = '#4cbf6a', ST = '#9aa0b0';
+    P(-17, -38 + b + crouch, 6, 18, GR); P(-16, -44 + b + crouch, 3, 6, '#888'); P(-16, -46 + b + crouch, 3, 2, (a >> 3) % 2 ? '#ccc' : '#999'); // foam tank + exhaust
+    P(-9 - stomp, -16 + crouch, 6, 11, OL); P(3 + stomp, -16 + crouch, 6, 11, OL);              // piston legs
+    P(-11 - stomp, -6, 9, 6, MD); P(2 + stomp, -6, 10, 6, MD); P(-11 - stomp, -2, 9, 2, '#333'); P(2 + stomp, -2, 10, 2, '#333'); // big boots
+    P(-12, -38 + b + crouch, 24, 23, MU);                                                         // chunky body
+    for (let i = 0; i < 6; i++) P(-12 + i * 4, -19 + b + crouch, 2, 3, i % 2 ? '#222' : '#fd4');  // hazard band
+    P(-4, -34 + b + crouch, 8, 8, '#9fe8ff'); P(-3, -31 + b + crouch, 6, 2, '#f59ab0');        // porthole with his tail coiled inside
+    P(-15, -41 + b + crouch, 8, 7, MD); P(8, -41 + b + crouch, 8, 7, MD);                      // shoulder pads
+    P(-6, -42 + b + crouch, 12, 3, ST);                                                          // collar ring
+    // glass bubble helmet + worm head
+    P(-5, -62 + b + crouch, 10, 2, 'rgba(170,230,255,0.38)'); P(-7, -60 + b + crouch, 14, 2, 'rgba(170,230,255,0.38)'); P(-8, -58 + b + crouch, 16, 14, 'rgba(170,230,255,0.38)'); P(-7, -44 + b + crouch, 14, 2, 'rgba(170,230,255,0.38)'); // glass dome
+    P(-3, -58 + b + crouch, 7, 15, '#f08aa0'); P(-3, -53 + b + crouch, 7, 1, '#c86078'); P(-3, -48 + b + crouch, 7, 1, '#c86078');
+    P(-2, -57 + b + crouch, 3, 3, '#fff'); P(2, -57 + b + crouch, 3, 3, '#fff'); P(-1, -56 + b + crouch, 1, 1, '#000'); P(3, -55 + b + crouch, 1, 1, '#000'); // googly eyes (mismatched)
+    P(-4, -52 + b + crouch, 9, 2, '#7a4a20'); P(-5, -51 + b + crouch, 2, 2, '#7a4a20'); P(4, -51 + b + crouch, 2, 2, '#7a4a20'); // walrus moustache
+    P(4, -59 + b + crouch, 2, 5, '#fff');                                                        // glass glint
+    // claw arm + foam hose nozzle
+    const ext = k.arm || (k.wind && e.move === 'hose') ? 6 : 0;
+    P(10, -36 + b + crouch, 5, 10, ST); P(12 + ext, -27 + b + crouch, 7, 4, ST); P(18 + ext, -29 + b + crouch, 3, 3, '#555'); P(18 + ext, -24 + b + crouch, 3, 3, '#555');
+    P(-12, -24 + b + crouch, 26 + ext, 2, GR);                                                   // hose from tank to nozzle
+    P(14 + ext, -27 + b + crouch, 10, 4, '#ddd'); P(23 + ext, -29 + b + crouch, 3, 8, '#bbb');
+    if (k.wind && e.move === 'hose') P(26 + ext, -27 + b + crouch, 3 + ((e.t >> 2) % 3), 4, '#eff'); // foam building up
+    if (k.wind && e.move === 'charge') P(-19, -30 + b, 3, 3, (e.t >> 1) % 2 ? '#fff' : '#f84');  // engine revving
+  },
+};
+// Station back wall: hull panels, portholes with Earth + stars, neon strips, pipes, worm holes, deck signs.
+const STATION = mk(2340, GROUND, g => {
+  g.fillStyle = '#0c0c24'; g.fillRect(0, 0, 2340, GROUND);
+  g.fillStyle = '#16163a'; g.fillRect(0, 22, 2340, GROUND - 22);
+  for (let x = 0; x < 2340; x += 48) { g.fillStyle = '#24245a'; g.fillRect(x, 22, 1, GROUND - 22); for (let y = 30; y < GROUND; y += 24) { g.fillStyle = '#3a3a7a'; g.fillRect(x + 3, y, 1, 1); g.fillRect(x + 44, y, 1, 1); } }
+  for (let wx = 120; wx < 2300; wx += 380) { // portholes
+    g.fillStyle = '#3a3a6a'; g.fillRect(wx - 3, 31, 126, 62); g.fillStyle = '#050518'; g.fillRect(wx, 34, 120, 56);
+    for (let i = 0; i < 40; i++) { g.fillStyle = rnd() > 0.6 ? '#fff' : '#8af'; g.fillRect(wx + (rnd() * 120) | 0, 34 + (rnd() * 56) | 0, 1, 1); }
+    if ((wx / 380 | 0) % 2 === 0) { for (let r = 0; r < 26; r++) { const hw = Math.sqrt(70 * 70 - (70 - r) * (70 - r)) | 0; g.fillStyle = r < 3 ? '#9cf' : (r % 7 < 3 ? '#3c9a5a' : '#2a6ad8'); g.fillRect(wx + 60 - hw, 90 - r, hw * 2, 1); } g.fillStyle = '#050518'; g.fillRect(wx - 30, 34, 30, 60); g.fillRect(wx + 120, 34, 40, 60); }
+    else { g.fillStyle = '#2a1848'; g.fillRect(wx + 20, 56, 80, 5); g.fillRect(wx + 36, 52, 48, 4); g.fillStyle = '#7ff'; for (let x = wx + 24; x < wx + 96; x += 7) g.fillRect(x, 59, 2, 1); }
+    g.fillStyle = '#6a6aa0'; g.fillRect(wx - 3, 31, 126, 2); g.fillRect(wx - 3, 91, 126, 2);
+  }
+  g.fillStyle = '#3a4a6a'; g.fillRect(0, 112, 2340, 6); g.fillRect(0, 122, 2340, 4); g.fillStyle = '#5a6a8a'; g.fillRect(0, 112, 2340, 1); g.fillRect(0, 122, 2340, 1); // pipes
+  for (let x = 60; x < 2340; x += 230) { g.fillStyle = '#3a4a6a'; g.fillRect(x, 22, 6, 90); g.fillStyle = '#5a6a8a'; g.fillRect(x, 22, 1, 90); }
+  g.fillStyle = '#f4c'; g.fillRect(0, 24, 2340, 2); g.fillStyle = '#4ff'; g.fillRect(0, GROUND - 6, 2340, 2);   // neon strips (same colour language)
+  for (const [x, t, c] of [[40, 'DECK 7', '#4ff'], [520, 'HYDROPONICS', '#7f6'], [900, 'SHOCK FLOOR', '#f84'], [1380, 'CARGO BAY C', '#fd4'], [1880, 'JANITORIAL', '#f4c']]) {
+    g.fillStyle = '#0a0a1a'; g.fillRect(x - 3, 98, t.length * 8 + 6, 12); ctxSwap(g, () => text(t, x, 100, 2, c, 'left', '#000')); }
+  for (const x of [560, 760, 1450, 1650]) { g.fillStyle = '#0a0410'; g.fillRect(x, 128, 22, 14); g.fillRect(x + 3, 126, 16, 2); g.fillStyle = '#7f6'; g.fillRect(x - 4, 140, 30, 2); g.fillRect(x + 6, 120, 2, 8); g.fillStyle = '#fff'; for (let i = 0; i < 5; i++) g.fillRect(x + 3 + i * 4, 128, 1, 2); } // worm holes + slime
+  for (const x of [930, 1330, 1830]) { for (let y = 26; y < GROUND; y += 8) { g.fillStyle = (y / 8 | 0) % 2 ? '#222' : '#fd4'; g.fillRect(x, y, 6, 8); } } // bulkhead frames
+});
+function drawStationBG(cx) {
+  ctx.drawImage(STATION, -Math.floor(cx), 0);
+  for (let x = 10 - (cx % 96); x < W; x += 96) { ctx.fillStyle = ((frame >> 5) + Math.floor((x + cx) / 96)) % 3 ? '#4ff' : '#f4c'; ctx.fillRect(Math.floor(x), 19, 6, 2); } // blinking ceiling lights
+  ctx.fillStyle = '#34345a'; ctx.fillRect(0, GROUND - 2, W, H - GROUND + 2);                  // metal floor
+  ctx.fillStyle = '#2a2a4a'; for (let x = -(cx % 24); x < W; x += 24) ctx.fillRect(Math.floor(x), GROUND - 2, 1, H); for (let y = GROUND + 10; y < H; y += 12) ctx.fillRect(0, y, W, 1);
+  ctx.fillStyle = '#4a4a78'; for (let x = -(cx % 24) + 2; x < W; x += 24) for (let y = GROUND + 4; y < H; y += 12) ctx.fillRect(Math.floor(x), y, 1, 1);
+  for (let x = -(cx % 16); x < W; x += 16) { ctx.fillStyle = '#fd4'; ctx.fillRect(Math.floor(x), GROUND - 2, 8, 3); ctx.fillStyle = '#222'; ctx.fillRect(Math.floor(x) + 8, GROUND - 2, 8, 3); } // hazard edge
+  ctx.fillStyle = 'rgba(80,255,255,.25)'; for (let x = -(cx % 40); x < W; x += 40) ctx.fillRect(Math.floor(x), GROUND + 44, 20, 1);
+}
+function drawCreepy(cx) { // darker lights + red emergency pulse in creepy zones
+  const S = STAGE(); if (!S.creepy) return;
+  for (const [a, b] of S.creepy) { const x0 = a - cx, x1 = b - cx; if (x1 < 0 || x0 > W) continue;
+    const pulse = 0.08 + 0.06 * Math.sin(frame * 0.05); ctx.fillStyle = 'rgba(4,0,16,.42)'; ctx.fillRect(Math.max(0, x0), 0, Math.min(W, x1) - Math.max(0, x0), H);
+    ctx.fillStyle = `rgba(255,30,60,${pulse.toFixed(3)})`; ctx.fillRect(Math.max(0, x0), 0, Math.min(W, x1) - Math.max(0, x0), H);
+    if ((frame >> 3) % 9 === 0) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(Math.max(0, x0), 0, Math.min(W, x1) - Math.max(0, x0), H); } } // light flicker
+}
+function drawBox(b, cx) {
+  const x = Math.round(b.x0 - cx), w = b.x1 - b.x0, dep = b.d1 - b.d0, topY = GROUND + b.d0 - b.h, frontY = GROUND + b.d1 - b.h;
+  if (x > W || x + w < 0) return;
+  const C = { dumpster: ['#4a9a5a', '#2a5a3a', '#1e4028'], steel: ['#a8aec4', '#6a7090', '#4a5070'], dock: ['#9a8aaa', '#6a5a7a', '#4a3a5a'], cargo: ['#5a6aa0', '#33406a', '#232c4a'], catwalk: ['#6a6a98', '#3a3a5a', '#2a2a40'] }[b.kind];
+  ctx.fillStyle = 'rgba(10,0,20,.45)'; ctx.fillRect(x + 2, GROUND + b.d1, w, 3);
+  ctx.fillStyle = '#120a1c'; ctx.fillRect(x - 1, topY - 1, w + 2, dep + b.h + 2);
+  ctx.fillStyle = C[0]; ctx.fillRect(x, topY, w, dep);
+  ctx.fillStyle = C[1]; ctx.fillRect(x, frontY, w, b.h);
+  ctx.fillStyle = C[2]; ctx.fillRect(x, frontY, w, 1); ctx.fillRect(x, frontY, 1, b.h); ctx.fillRect(x + w - 1, frontY, 1, b.h);
+  if (b.kind === 'steel') { ctx.fillStyle = C[2]; for (let i = 0; i < b.h; i++) { ctx.fillRect(x + Math.round(i * w / b.h), frontY + i, 1, 1); ctx.fillRect(x + w - 1 - Math.round(i * w / b.h), frontY + i, 1, 1); } }
+  if (b.kind === 'dumpster') { ctx.fillStyle = '#1e4028'; ctx.fillRect(x, topY + 2, w, 1); ctx.fillStyle = '#ddd'; ctx.fillRect(x + 4, frontY + 4, 10, 4); }
+  if (b.kind === 'dock') { ctx.fillStyle = '#fd4'; for (let i = 0; i < w; i += 8) ctx.fillRect(x + i, frontY, 4, 2); }
+  if (b.kind === 'cargo') { for (let i = 0; i < w; i += 8) { ctx.fillStyle = (i / 8) % 2 ? '#222' : '#fd4'; ctx.fillRect(x + i, frontY + b.h - 4, Math.min(8, w - i), 3); } ctx.fillStyle = (frame >> 4) % 2 ? '#4ff' : '#2aa'; ctx.fillRect(x + 3, frontY + 3, 3, 2); }
+  if (b.kind === 'catwalk') { ctx.fillStyle = '#5a5a88'; for (let i = 2; i < w; i += 5) ctx.fillRect(x + i, topY, 1, dep); ctx.fillStyle = '#4ff'; ctx.fillRect(x, frontY + 2, w, 1); ctx.fillStyle = C[1]; ctx.fillRect(x, frontY, w, b.h); ctx.fillStyle = '#16163a'; ctx.fillRect(x + 4, frontY + 4, w - 8, b.h - 4); ctx.fillStyle = C[1]; for (let i = 8; i < w - 8; i += 20) ctx.fillRect(x + i, frontY + 4, 3, b.h - 4); }
+}
+function drawTrap(cx) {
+  if (!trap) return;
+  const T = trap;
+  // wall panel: 5 columns x 3 rows, rows coloured like the floor lanes (top row = back lane)
+  const px = T.panelX - cx, py = 50;
+  ctx.fillStyle = '#120a1c'; ctx.fillRect(px - 3, py - 13, 74, 62); ctx.fillStyle = '#2a2a50'; ctx.fillRect(px - 2, py - 12, 72, 60);
+  text('WATCH', px + 35, py - 9, 1, '#fd4', 'center');
+  for (let c = 0; c < T.cols; c++) { text(String(c + 1), px + 6 + c * 14, py - 1, 1, '#aaa', 'center', null);
+    for (let l = 0; l < 3; l++) { const on = !T.solved && panelCell(c) === l; ctx.fillStyle = '#0a0a1a'; ctx.fillRect(px + 1 + c * 14, py + 6 + l * 13, 11, 10); ctx.fillStyle = on ? LANE_COL[l] : '#33335a'; ctx.fillRect(px + 2 + c * 14, py + 7 + l * 13, 9, 8); if (on) { ctx.fillStyle = '#fff'; ctx.fillRect(px + 3 + c * 14, py + 8 + l * 13, 2, 2); } } }
+  // floor plates
+  for (let c = 0; c < T.cols; c++) for (let l = 0; l < 3; l++) {
+    const x = Math.round(T.x0 + c * T.colW - cx), y = GROUND + l * (DEPTH / 3), h = DEPTH / 3 - 1;
+    if (x > W || x + T.plate < 0) continue;
+    const flash = T.flash && T.flash.c === c && T.flash.l === l && (T.flash.t >> 1) % 2, safeLit = T.lit[c] && T.path[c] === l;
+    ctx.fillStyle = '#120a1c'; ctx.fillRect(x - 1, y, T.plate + 2, h + 1);
+    ctx.fillStyle = flash ? '#fff' : safeLit ? '#2a6a4a' : '#3a2a4a'; ctx.fillRect(x, y + 1, T.plate, h - 1);
+    ctx.fillStyle = LANE_COL[l]; ctx.fillRect(x, y + 1, 3, h - 1); // lane colour strip
+    ctx.fillStyle = 'rgba(255,60,80,.35)'; ctx.fillRect(x + 4, y + 3, T.plate - 6, 1); ctx.fillRect(x + 4, y + h - 3, T.plate - 6, 1); // shock seams (same on every plate)
+    if (!T.solved && ((frame + c * 13 + l * 7) % 97) < 3) { ctx.fillStyle = '#bff'; ctx.fillRect(x + 8 + ((frame * 3) % 14), y + 4, 2, 2); } // random sparks on ALL plates
+  }
+  for (let c = 0; c <= T.cols; c++) { const x = Math.round(T.x0 + c * T.colW - T.seam - cx); ctx.fillStyle = '#5a5a80'; ctx.fillRect(x, GROUND, T.seam, DEPTH); ctx.fillStyle = '#7a7aa8'; ctx.fillRect(x + 1, GROUND, 1, DEPTH); } // safe rails
+  // gate + exit door
+  const gx = T.x0 - 12 - cx;
+  if (!T.on && !T.solved) { ctx.fillStyle = (frame >> 2) % 2 ? '#4ff' : '#2cc'; for (let d = 0; d < DEPTH; d += 4) ctx.fillRect(Math.round(gx + d * 0.0), GROUND + d - 40, 2, 40); }
+  const ex = T.exit + 6 - cx; ctx.fillStyle = '#120a1c'; ctx.fillRect(ex - 1, GROUND - 60, 18, 62); ctx.fillStyle = T.solved ? '#2a6a4a' : '#6a2a3a'; ctx.fillRect(ex, GROUND - 59, 16, 60); ctx.fillStyle = T.solved ? '#6f6' : '#f44'; ctx.fillRect(ex + 6, GROUND - 54, 4, 4);
+}
+function drawBubble(txt, x, y) { // speech bubble in the pixel font
+  const words = txt.split(' '), lines = []; let ln = '';
+  for (const w of words) { if ((ln + ' ' + w).trim().length > 20) { lines.push(ln.trim()); ln = w; } else ln += ' ' + w; } if (ln.trim()) lines.push(ln.trim());
+  const bw = Math.max(...lines.map(l => l.length)) * 4 + 6, bh = lines.length * 7 + 5;
+  let bx = clamp(Math.round(x - bw / 2), 2, W - bw - 2), by = Math.max(24, Math.round(y - bh - 6));
+  ctx.fillStyle = '#120a1c'; ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2); ctx.fillStyle = '#fff'; ctx.fillRect(bx, by, bw, bh);
+  ctx.fillRect(clamp(Math.round(x), bx + 3, bx + bw - 6), by + bh, 3, 3);
+  lines.forEach((l, i) => text(l, bx + 3, by + 3 + i * 7, 1, '#222', 'left', null));
+}
+
 // ---------- game state ----------
 let scene = 'title', selIdx = 0, diffIdx = 1, pauseIdx = 0, frame = 0;
 const DIFFS = ['easy', 'normal', 'hard'];
 let D = DIFF.normal, F = FIGHTERS[0];
 let player, enemies, props, items, shots, fx, zones, zoneI, camX, hitstop, shake, banner, stats, deadTimer, clearTimer;
+let boxes = [], trap = null, cameo = null, stageId = 'downtown', creepyNow = false;
 let level = 1, pieces = 0, score = 0, tries = 0, dmgMul = 1, bonusHp = 0;
 const need = () => 10 + 5 * (level - 1);
+// Test shortcut: index.html?stage=station goes title -> select -> difficulty -> straight into the space station.
+const START_STAGE = (/[?&]stage=(\w+)/.exec(location.search) || [])[1] === 'station' ? 'station' : 'downtown';
+// Stage data. zones: m = melee foe, r = ranged foe, b = boss (mapped per stage by `foes`). trap:true = puzzle room, no enemies.
+const STAGES = {
+  downtown: { name: 'LAST BLOCK ON MAIN ST.', world: 1900, music: 'downtown', bg: () => drawBG, foes: { m: 'grunt', r: 'spitter', b: 'brute' },
+    zones: [{ cam: 180, list: 'mmm' }, { cam: 600, list: 'mrmm' }, { cam: 1050, list: 'mrmrm' }, { cam: 1500, list: 'bmr' }],
+    props: [[520, 8], [560, 40], [900, 12], [1240, 50], [1290, 20], [1600, 34]],
+    boxes: [ { x0: 395, x1: 440, d0: 2, d1: 18, h: 22, kind: 'dumpster' }, { x0: 735, x1: 765, d0: 34, d1: 50, h: 20, kind: 'steel' }, { x0: 765, x1: 795, d0: 34, d1: 50, h: 40, kind: 'steel' },
+      { x0: 1130, x1: 1250, d0: 0, d1: 14, h: 24, kind: 'dock' }, { x0: 1385, x1: 1415, d0: 42, d1: 58, h: 20, kind: 'steel' }, { x0: 1660, x1: 1710, d0: 4, d1: 20, h: 26, kind: 'dumpster' } ] },
+  station: { name: 'DECK 7 - ORBITAL STATION', world: 2300, music: 'station', bg: () => drawStationBG, foes: { m: 'worm', r: 'spitworm', b: 'loam' }, creepy: [[460, 900], [1330, 1800]], // creepy zones: darker lights + creepy music variant
+    zones: [{ cam: 150, list: 'mmm' }, { cam: 550, list: 'mrmm' }, { cam: 950, trap: true }, { cam: 1350, list: 'mmrmr' }, { cam: 1850, list: 'bmm', boss: true }],
+    props: [[480, 10], [700, 46], [1500, 30], [1980, 12]],
+    boxes: [ { x0: 300, x1: 345, d0: 4, d1: 22, h: 24, kind: 'cargo' }, { x0: 610, x1: 740, d0: 0, d1: 12, h: 20, kind: 'catwalk' }, { x0: 815, x1: 850, d0: 40, d1: 58, h: 22, kind: 'cargo' },
+      { x0: 1420, x1: 1455, d0: 38, d1: 56, h: 22, kind: 'cargo' }, { x0: 1455, x1: 1490, d0: 38, d1: 56, h: 44, kind: 'cargo' }, { x0: 1570, x1: 1710, d0: 0, d1: 12, h: 20, kind: 'catwalk' }, { x0: 1960, x1: 2000, d0: 44, d1: 60, h: 24, kind: 'cargo' } ],
+    trap: { x0: 1060, cols: 5, plate: 30, seam: 12, panelX: 968 } },
+};
+const STAGE = () => STAGES[stageId];
 
-function newGame() { level = 1; pieces = 0; score = 0; tries = 0; dmgMul = 1; bonusHp = 0; stats = { ko: 0, t: 0 }; resetStage(); }
+function newGame() { level = 1; pieces = 0; score = 0; tries = 0; dmgMul = 1; bonusHp = 0; stats = { ko: 0, t: 0 }; stageId = START_STAGE; resetStage(); }
 function resetStage() {
-  player = { x: 60, d: 30, z: 0, vx: 0, vd: 0, vz: 0, face: 1, st: 'idle', t: 0, anim: 0, hp: 0, sp: 50, inv: 60, combo: 0, comboT: 0, buf: false, swing: 0, hitSet: new Set() };
+  const S = STAGE();
+  player = { x: 60, d: 30, z: 0, gh: 0, vx: 0, vd: 0, vz: 0, face: 1, st: 'idle', t: 0, anim: 0, hp: 0, sp: 50, inv: 60, combo: 0, comboT: 0, buf: false, swing: 0, hitSet: new Set() };
   player.maxHp = F.hp + bonusHp; player.hp = player.maxHp;
-  enemies = []; items = []; shots = []; fx = [];
-  props = [[520, 8], [560, 40], [900, 12], [1240, 50], [1290, 20], [1600, 34]].map(([x, d]) => ({ x, d, z: 0, hp: 10, type: Math.random() < 0.5 ? 'crate' : 'tvbox', flash: 0 }));
-  zones = [
-    { cam: 180, list: ['grunt', 'grunt', 'grunt'] },
-    { cam: 600, list: ['grunt', 'spitter', 'grunt', 'grunt'] },
-    { cam: 1050, list: ['grunt', 'spitter', 'grunt', 'spitter', 'grunt'] },
-    { cam: 1500, list: ['brute', 'grunt', 'spitter'] },
-  ].map(z => ({ ...z, on: false, done: false, queue: [], spawnT: 0 }));
+  enemies = []; items = []; shots = []; fx = []; cameo = null;
+  boxes = S.boxes.map(b => ({ ...b }));
+  props = S.props.map(([x, d]) => ({ x, d, z: 0, hp: 10, type: stageId === 'station' ? 'pod' : (Math.random() < 0.5 ? 'crate' : 'tvbox'), flash: 0 }));
+  zones = S.zones.map(z => ({ ...z, list: z.list ? z.list.split('').map(c => S.foes[c]) : [], on: false, done: false, queue: [], spawnT: 0 }));
+  trap = S.trap ? { ...S.trap, path: Array.from({ length: S.trap.cols }, () => (Math.random() * 3) | 0), lit: [], on: false, solved: false, flash: null, t: 0 } : null;
+  if (trap) { trap.colW = trap.plate + trap.seam; trap.exit = trap.x0 + trap.cols * trap.colW + 14; }
   zoneI = 0; camX = 0; hitstop = 0; shake = 0; deadTimer = 0; clearTimer = 0;
-  banner = { txt: 'GO!', t: 90, col: '#ff4' };
+  banner = { txt: S.name, t: 120, col: '#ff4' };
+  Music.play(S.music); creepyNow = false;
 }
 
 // ---------- helpers ----------
@@ -508,20 +759,21 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function spark(x, d, z, col = '#fff', n = 6) { for (let i = 0; i < n; i++) fx.push({ k: 'p', x, d, z, vx: (Math.random() - .5) * 4, vz: Math.random() * 3 + 1, t: 20 + Math.random() * 10, col }); }
 function pop(x, d, z, txt, col) { fx.push({ k: 'n', x, d, z, txt, col, t: 40 }); }
 function ring(x, d, r, col) { fx.push({ k: 'r', x, d, r: 4, max: r, col, t: 20 }); }
-function dropItem(kind, x, d) { items.push({ kind, x: x + (Math.random() - .5) * 16, d: clamp(d + (Math.random() - .5) * 10, 0, DEPTH), z: 6, vz: 2 + Math.random() * 2, vx: (Math.random() - .5) * 2, life: D.life, spin: Math.random() * 10 }); }
+function dropItem(kind, x, d) { items.push({ kind, x: x + (Math.random() - .5) * 16, d: clamp(d + (Math.random() - .5) * 10, 0, DEPTH), z: groundAt(x, d) + 6, vz: 2 + Math.random() * 2, vx: (Math.random() - .5) * 2, life: D.life, spin: Math.random() * 10 }); }
 function drops(x, d, n) { for (let i = 0; i < n; i++) dropItem('piece', x, d); } // only PIECES (EXP) drop; no potions, GH-style
 
 function spawnEnemy(type, side) {
   const s = ENEMY[type]; const lvl = 1 + zoneI * 0.12;
   const hp = Math.round(s.hp * D.hp * lvl);
-  enemies.push({ type, x: side < 0 ? camX - 24 : camX + W + 24, d: 6 + Math.random() * (DEPTH - 12), z: 0, vx: 0, vz: 0, face: -side, st: 'walk', t: 0, anim: Math.random() * 50,
+  const x = side < 0 ? camX - 24 : camX + W + 24, d = 6 + Math.random() * (DEPTH - 12);
+  enemies.push({ type, x, d, z: groundAt(x, d), gh: 0, vx: 0, vz: 0, face: -side, st: 'walk', t: 0, anim: Math.random() * 50,
     hp, maxHp: hp, cd: 60 + Math.random() * 60, hitT: 0, armorHits: 0, swingHit: false });
 }
 
 // ---------- player ----------
 function startAttack() {
   const p = player;
-  if (p.z > 0.5) { if (p.st !== 'airatk') { p.st = 'airatk'; p.t = 0; p.swing++; p.hitSet = new Set(); snd(320, .04); } return; }
+  if (airborne(p)) { if (p.st !== 'airatk') { p.st = 'airatk'; p.t = 0; p.swing++; p.hitSet = new Set(); snd(320, .04); } return; }
   if (p.comboT > 0 && p.combo < F.combo.length - 1) p.combo++; else p.combo = 0;
   p.st = 'atk'; p.t = 0; p.swing++; p.hitSet = new Set(); p.buf = false; snd(260 + p.combo * 60, .04);
 }
@@ -540,21 +792,21 @@ function areaHit(rx, rd, dmg, knock, stun = 0) {
   for (const o of props) if (o.hp > 0 && Math.abs(o.x - player.x) < rx && Math.abs(o.d - player.d) < rd) hitProp(o, 99);
 }
 function hitEnemy(e, dmg, knock, dir, stun = 0, launch = false) {
-  if (e.st === 'dead' || (e.st === 'getup')) return false;
+  if (e.st === 'dead' || e.st === 'getup') return false;
   dmg = Math.max(1, Math.round(dmg * dmgMul));
   e.hp -= dmg; e.hitT = 6; e.face = -dir; e.entered = true;
   player.sp = Math.min(100, player.sp + (F.id === 'arctu' ? 5 : 7)); // GH-style: landing hits refills the special meter
   score += dmg * 2;
-  pop(e.x, e.d, 60 * ENEMY[e.type].scale, dmg, '#fff');
-  spark(e.x - dir * 4, e.d, 32, '#ffe', 5);
-  const armor = ENEMY[e.type].armor && !knock && e.hp > 0;
+  pop(e.x, e.d, e.z + 60 * ENEMY[e.type].scale, dmg, '#fff');
+  spark(e.x - dir * 4, e.d, e.z + 32, '#ffe', 5);
+  const S = ENEMY[e.type], armor = S.armor && !knock && e.hp > 0;
   if (e.hp <= 0) {
     e.st = 'dead'; e.t = 0; e.vz = 3.5; e.vx = dir * 3; hitstop = Math.max(hitstop, 7); shake = 5; snd(140, .2, 'square', .06, -80);
-    stats.ko++; score += ENEMY[e.type].score;
+    stats.ko++; score += S.score;
     drops(e.x, e.d, ENEMY[e.type].pieces);
-  } else if (stun) { e.st = 'stun'; e.t = stun; snd(500, .08); }
-  else if (knock && !(ENEMY[e.type].armor && e.armorHits++ % 2 === 0)) { e.st = 'down'; e.t = 0; e.vz = launch ? 4.5 : 2.6; e.vx = dir * 2.5; hitstop = Math.max(hitstop, 6); shake = 3; snd(180, .1, 'square', .06, -60); }
-  else if (!armor) { e.st = 'hurt'; e.t = 16; e.vx = dir * 1.6; hitstop = Math.max(hitstop, 4); snd(220, .05); }
+  } else if (stun) { e.st = 'down'; e.t = 0; e.gt = 0; e.vz = 2.2; e.vx = dir * 1.2; e.downT = 40 + stun; e.dizzy = true; snd(500, .08); } // stun = knocked over + dizzy on the floor
+  else if (knock && !(S.armor && e.armorHits++ % 2 === 0)) { e.st = 'down'; e.t = 0; e.gt = 0; e.vz = launch ? 4.5 : 2.6; e.vx = dir * 2.5; e.downT = 40; e.dizzy = false; hitstop = Math.max(hitstop, 6); shake = 3; snd(180, .1, 'square', .06, -60); }
+  else if (!armor && e.st !== 'down') { e.st = 'hurt'; e.t = 14; e.vx = dir * 1.8; hitstop = Math.max(hitstop, 3); snd(220, .05); }
   else { hitstop = Math.max(hitstop, 3); snd(160, .04); }
   return true;
 }
@@ -564,29 +816,45 @@ function hitProp(o, dmg) {
 }
 function hurtPlayer(dmg, dir, heavy) {
   const p = player; if (p.inv > 0 || p.st === 'ko' || scene !== 'play') return;
-  dmg = Math.max(1, Math.round(dmg * D.dmg)); p.hp -= dmg; pop(p.x, p.d, 70, '-' + dmg, '#f66'); spark(p.x, p.d, 24, '#f88', 6);
+  dmg = Math.max(1, Math.round(dmg * D.dmg)); p.hp -= dmg; pop(p.x, p.d, p.z + 70, '-' + dmg, '#f66'); spark(p.x, p.d, p.z + 24, '#f88', 6);
   hitstop = Math.max(hitstop, 5); shake = heavy ? 6 : 3; snd(120, .12, 'sawtooth', .07);
   if (p.hp <= 0) { p.hp = 0; p.st = 'ko'; p.t = 0; p.vz = 3.5; p.vx = dir * 2; deadTimer = 120; banner = { txt: 'K.O.', t: 120, col: '#f44' }; return; }
-  if (heavy) { p.st = 'down'; p.t = 0; p.vz = 3; p.vx = dir * 2.5; } else { p.st = 'hurt'; p.t = 14; p.vx = dir * 1.8; }
+  if (heavy) { p.st = 'down'; p.t = 0; p.vz = 3; p.vx = dir * 2.5; } else { p.st = 'hurt'; p.t = 6; p.vx = dir * 1.8; } // ~8-frame stagger
   p.inv = 40;
 }
+
+// ---------- boxes & platforms (solid blocks in the 2.5D plane: x0..x1 across, d0..d1 in depth, h tall) ----------
+function groundAt(x, d) { let g = 0; if (boxes) for (const b of boxes) if (x >= b.x0 && x <= b.x1 && d >= b.d0 && d <= b.d1 && b.h > g) g = b.h; return g; }
+function blockedAt(x, d, z) { if (boxes) for (const b of boxes) if (x >= b.x0 && x <= b.x1 && d >= b.d0 && d <= b.d1 && b.h > z + 4) return true; return false; }
+function moveBy(e, dx, dd) { // axis-separated so you slide along box edges
+  let hit = false;
+  if (dx) { const nx = e.x + dx; if (blockedAt(nx, e.d, e.z)) hit = true; else e.x = nx; }
+  if (dd) { const nd = clamp(e.d + dd, 0, DEPTH); if (blockedAt(e.x, nd, e.z)) hit = true; else e.d = nd; }
+  return hit;
+}
+function gravity(e, g) { // returns landing speed (<=0) on the frame it lands, else false
+  const gh = groundAt(e.x, e.d); e.gh = gh;
+  if (e.z > gh + 0.01 || e.vz > 0) { e.z += e.vz; e.vz -= g; if (e.z <= gh && e.vz <= 0) { const v = e.vz; e.z = gh; e.vz = 0; return v; } return false; }
+  e.z = gh; e.vz = 0; return false;
+}
+const airborne = e => e.z > groundAt(e.x, e.d) + 0.5 || e.vz > 0;
+
 function updatePlayer() {
   const p = player; p.anim++; p.t++; if (p.inv > 0) p.inv--; if (p.comboT > 0) p.comboT--;
   const mx = (cur.r ? 1 : 0) - (cur.l ? 1 : 0), md = (cur.dn ? 1 : 0) - (cur.u ? 1 : 0);
   const free = p.st === 'idle' || p.st === 'walk';
-  if (p.st === 'ko') { physics(p); return; }
-  if (p.st === 'down') { physics(p); if (p.z <= 0 && p.t > 40) { p.st = 'idle'; p.inv = 50; } return; }
-  if (p.st === 'hurt') { p.x += p.vx; p.vx *= 0.85; if (p.t >= 14) p.st = 'idle'; return; }
+  if (p.st === 'ko') { physics(p, F.grav); return; }
+  if (p.st === 'down') { physics(p, F.grav); if (!airborne(p) && p.t > 40) { p.st = 'idle'; p.inv = 50; } return; }
+  if (p.st === 'hurt') { moveBy(p, p.vx, 0); p.vx *= 0.85; gravity(p, F.grav); if (p.t >= 14) p.st = airborne(p) ? 'air' : 'idle'; clampPlayer(); return; }
   if (free || p.st === 'air' || p.st === 'airatk') {
-    const sp = F.spd * (p.z > 0 ? 0.9 : 1);
-    if (mx) { p.x += mx * sp; if (p.st !== 'airatk') p.face = mx; }
-    if (md) p.d = clamp(p.d + md * sp * 0.6, 0, DEPTH);
+    const sp = F.spd * (airborne(p) ? 0.9 : 1);
+    if (mx || md) moveBy(p, mx * sp, md * sp * 0.6);
+    if (mx && p.st !== 'airatk') p.face = mx;
     if (free) p.st = (mx || md) ? 'walk' : 'idle';
   }
-  if (pressed('jmp') && free) { p.vz = F.jump; p.st = 'air'; snd(500, .06, 'square', .04, 200); }
+  if (pressed('jmp') && free && !airborne(p)) { p.vz = F.jump; p.st = 'air'; snd(500, .06, 'square', .04, 200); }
   if (pressed('atk')) { if (free || p.st === 'air') startAttack(); else if (p.st === 'atk') p.buf = true; }
   if (pressed('spc') && (free || p.st === 'atk')) startSpecial();
-  // attack frames
   if (p.st === 'atk') {
     const m = F.combo[p.combo];
     const act0 = Math.floor(m.dur * 0.25), act1 = Math.floor(m.dur * 0.6);
@@ -595,93 +863,193 @@ function updatePlayer() {
   }
   if (p.st === 'airatk' && p.t > 3 && p.t < 16) swingHit(22, 8, true, false); // air kick
   if (p.st === 'spc') {
-    if (p.dash > 0) { p.dash--; p.x += p.vx; for (const e of enemies) if (!p.hitSet.has(e) && e.st !== 'dead' && Math.abs(e.x - p.x) < 16 && Math.abs(e.d - p.d) < 14) { p.hitSet.add(e); hitEnemy(e, 18, true, p.face); }
+    if (p.dash > 0) { p.dash--; moveBy(p, p.vx, 0); for (const e of enemies) if (!p.hitSet.has(e) && e.st !== 'dead' && Math.abs(e.x - p.x) < 16 && Math.abs(e.d - p.d) < 14) { p.hitSet.add(e); hitEnemy(e, 18, true, p.face); }
       fx.push({ k: 'ghost', x: p.x, d: p.d, z: p.z, face: p.face, t: 12 }); }
     if (p.t > 22) { p.st = 'idle'; p.vx = 0; p.dash = 0; }
   }
-  if (p.z > 0 || p.vz > 0) { p.z += p.vz; p.vz -= F.grav; if (p.z <= 0) { p.z = 0; p.vz = 0; if (p.st === 'air' || p.st === 'airatk') p.st = 'idle'; } }
-  p.x = clamp(p.x, camX + 10, camX + W - 10);
+  const landed = gravity(p, F.grav);
+  if (landed !== false && (p.st === 'air' || p.st === 'airatk')) p.st = 'idle';
+  if (free && p.st !== 'air' && p.z > p.gh + 0.5) p.st = 'air'; // stepped off a box: fall
+  clampPlayer();
+  updateTrap();
+}
+function clampPlayer() {
+  const p = player; let lo = camX + 10, hi = camX + W - 10;
+  if (trap && !trap.solved && !trap.on) hi = Math.min(hi, trap.x0 - 12); // energy gate until you've reached the trap room
+  if (blockedAt(clamp(p.x, lo, hi), p.d, p.z)) return; p.x = clamp(p.x, lo, hi);
 }
 function swingHit(reach, dmg, fin, launch) {
   const p = player;
   for (const e of enemies) {
     if (p.hitSet.has(e) || e.st === 'dead') continue;
     const dx = (e.x - p.x) * p.face;
-    if (dx > -6 && dx < reach * ACTOR + 6 * ENEMY[e.type].scale && Math.abs(e.d - p.d) < 11 && Math.abs(e.z - p.z) < 40) { p.hitSet.add(e); hitEnemy(e, dmg, fin, p.face, 0, launch); }
+    if (dx > -6 && dx < reach * ACTOR + 6 * ENEMY[e.type].scale && Math.abs(e.d - p.d) < 11 && Math.abs(e.z - p.z) < 30) { p.hitSet.add(e); hitEnemy(e, dmg, fin, p.face, 0, launch); }
   }
-  for (const o of props) { if (o.hp <= 0 || p.hitSet.has(o)) continue; const dx = (o.x - p.x) * p.face; if (dx > -4 && dx < reach * ACTOR + 8 && Math.abs(o.d - p.d) < 12) { p.hitSet.add(o); hitProp(o, 5); } }
+  for (const o of props) { if (o.hp <= 0 || p.hitSet.has(o)) continue; const dx = (o.x - p.x) * p.face; if (dx > -4 && dx < reach * ACTOR + 8 && Math.abs(o.d - p.d) < 12 && p.z < 20) { p.hitSet.add(o); hitProp(o, 5); } }
 }
-function physics(e) {
-  e.x += e.vx; e.vx *= 0.92;
-  if (e.z > 0 || e.vz > 0) { e.z += e.vz; e.vz -= 0.25; if (e.z <= 0) { e.z = 0; e.vz = e.vz < -2.5 && e.st !== 'ko' ? 1.2 : 0; if (e.vz) { shake = Math.max(shake, 1); } } }
+function physics(e, g = 0.25) {
+  if (e.vx) { if (blockedAt(e.x + e.vx, e.d, e.z)) e.vx = 0; else e.x += e.vx; } e.vx *= 0.92;
+  const v = gravity(e, g);
+  if (v !== false && v < -2.5 && e.st !== 'ko') { e.vz = 1.2; shake = Math.max(shake, 1); } // little bounce when slammed down
 }
 
 // ---------- enemies ----------
 function attackersNow() { return enemies.filter(e => e.st === 'wind' || e.st === 'eatk').length; }
-function updateEnemy(e) { updateEnemyInner(e); if (e.st !== 'dead') { if (e.x > camX + 12 && e.x < camX + W - 12) e.entered = true; if (e.entered) e.x = clamp(e.x, camX + 10, camX + W - 10); } }
+function updateEnemy(e) { updateEnemyInner(e); if (e.st !== 'dead') { if (e.x > camX + 12 && e.x < camX + W - 12) e.entered = true; if (e.entered && !blockedAt(clamp(e.x, camX + 10, camX + W - 10), e.d, e.z)) e.x = clamp(e.x, camX + 10, camX + W - 10); } }
 function updateEnemyInner(e) {
   const s = ENEMY[e.type], p = player; e.anim++; e.t++; if (e.hitT > 0) e.hitT--;
   if (e.st === 'dead') { physics(e); if (e.t > 50) e.gone = true; return; }
-  if (e.st === 'down') { physics(e); if (e.z <= 0 && e.t > 50) { e.st = 'getup'; e.t = 0; } return; }
-  if (e.st === 'getup') { if (e.t > 20) e.st = 'walk'; return; }
-  if (e.st === 'hurt' || e.st === 'stun') { e.x += e.vx; e.vx *= 0.85; if (--e.t <= 0 || e.t > 999) { e.st = 'walk'; e.t = 0; } if (e.st === 'stun') e.t = e.t; return; }
+  if (e.st === 'down') { // knocked over -> lie on the floor (dizzy if stunned) -> get up
+    physics(e); e.gt = airborne(e) ? 0 : (e.gt || 0) + 1;
+    if (e.gt > (e.downT || 40)) { e.st = 'getup'; e.t = 0; e.dizzy = false; } return;
+  }
+  if (e.st === 'getup') { gravity(e, 0.25); if (e.t > 16) { e.st = 'walk'; e.t = 0; } return; }
+  if (e.st === 'hurt') { moveBy(e, e.vx, 0); e.vx *= 0.85; gravity(e, 0.25); if (--e.t <= 0) { e.st = 'walk'; e.t = 0; } return; }
+  if (!(s.ai === 'loam' && e.st === 'eatk' && e.move === 'flop')) gravity(e, 0.25); else gravity(e, 0.22);
   if (e.cd > 0) e.cd--;
-  const dx = p.x - e.x, dd = p.d - e.d;
+  if (s.ai === 'loam') return updateLoam(e, s, p);
+  const dx = p.x - e.x, dd = p.d - e.d, dz = p.z - e.z;
   if (e.st === 'wind') {
     if (e.t >= s.wind) {
-      if (e.type === 'spitter') { shots.push({ own: 'e', x: e.x + e.face * 10, d: e.d, z: 22, vx: e.face * 2.3, dmg: s.dmg, life: 140, hit: new Set(), col: '#9f4' }); snd(300, .1, 'square', .04, -150); e.st = 'rec'; e.t = 0; }
-      else { e.st = 'eatk'; e.t = 0; snd(e.type === 'brute' ? 80 : 180, .08, 'sawtooth', .04); }
+      if (s.ai === 'ranged') { shots.push({ own: 'e', x: e.x + e.face * 10, d: e.d, z: e.z + 22, vx: e.face * 2.3, dmg: s.dmg, life: 140, hit: new Set(), col: '#9f4' }); snd(300, .1, 'square', .04, -150); e.st = 'rec'; e.t = 0; }
+      else { e.st = 'eatk'; e.t = 0; snd(s.ai === 'boss' ? 80 : 180, .08, 'sawtooth', .04); }
     }
     return;
   }
   if (e.st === 'eatk') {
     const reach = s.reach * s.scale * ACTOR;
     if (e.t === 3) { const rx = (p.x - e.x) * e.face;
-      if (rx > -4 && rx < reach && Math.abs(p.d - e.d) < (e.type === 'brute' ? 16 : 10) && p.z < 22) hurtPlayer(s.dmg, e.face, e.type === 'brute');
-      if (e.type === 'brute') { shake = 6; ring(e.x + e.face * 24, e.d, 30, '#ca8'); } }
+      if (rx > -4 && rx < reach && Math.abs(p.d - e.d) < (s.ai === 'boss' ? 16 : 10) && dz > -10 && dz < 24) hurtPlayer(s.dmg, e.face, s.ai === 'boss');
+      if (s.ai === 'boss') { shake = 6; ring(e.x + e.face * 24, e.d, 30, '#ca8'); } }
     if (e.t > 10) { e.st = 'rec'; e.t = 0; }
     return;
   }
   if (e.st === 'rec') { if (e.t > 22) { e.st = 'walk'; e.cd = s.cd * D.cd * (0.7 + Math.random() * 0.6); } return; }
-  // walk / approach
+  // walk / approach. Enemies waiting for an attack slot circle and strafe instead of standing frozen.
   e.face = dx > 0 ? 1 : -1;
   if (p.st === 'ko') { e.st = 'idle'; return; }
+  const idx = enemies.indexOf(e), wob = Math.sin(frame * 0.035 + idx * 1.7);
   let tx, td = p.d;
-  if (e.type === 'spitter') tx = p.x - Math.sign(dx || 1) * 110;
-  else { const slotOK = attackersNow() < D.maxAtk; tx = p.x - Math.sign(dx || 1) * (slotOK && e.cd <= 0 ? s.reach * s.scale * ACTOR - 4 : 60 + (enemies.indexOf(e) % 3) * 10); td = slotOK ? p.d : p.d + ((enemies.indexOf(e) % 2) ? 14 : -14); }
+  if (s.ai === 'ranged') { tx = p.x - Math.sign(dx || 1) * (110 + wob * 12); td = p.d + wob * 3; }
+  else { const slotOK = attackersNow() < D.maxAtk; tx = p.x - Math.sign(dx || 1) * (slotOK && e.cd <= 0 ? s.reach * s.scale * ACTOR - 4 : 60 + (idx % 3) * 10 + wob * 10); td = slotOK && e.cd <= 0 ? p.d : p.d + ((idx % 2) ? 14 : -14) + wob * 6; }
   tx = clamp(tx, camX + 20, camX + W - 20);
   const spd = s.spd * D.spd;
-  const mx = tx - e.x, md = td - e.d; let moving = false;
-  if (Math.abs(mx) > 3) { e.x += Math.sign(mx) * spd; moving = true; }
-  if (Math.abs(md) > 2) { e.d = clamp(e.d + Math.sign(md) * spd * 0.6, 0, DEPTH); moving = true; }
+  const mx = tx - e.x, md = td - e.d; let moving = false, hitBox = false;
+  const ddx = Math.abs(mx) > 3 ? Math.sign(mx) * spd : 0, ddd = Math.abs(md) > 2 ? Math.sign(md) * spd * 0.6 : 0;
+  if (ddx || ddd) { hitBox = moveBy(e, ddx, ddd); moving = true; }
+  const grounded = !airborne(e);
+  // sensible hoppers jump onto boxes when blocked, or when you're standing on one right above them
+  if (s.hop && grounded && (hitBox || (dz > 10 && Math.abs(dx) < 40 && Math.abs(dd) < 10))) { e.vz = 4.3; }
   e.st = moving ? 'walk' : 'idle';
-  if (e.cd <= 0 && attackersNow() < D.maxAtk) {
-    if (e.type === 'spitter' && Math.abs(dd) < 6 && Math.abs(dx) > 50 && Math.abs(dx) < 180) { e.st = 'wind'; e.t = 0; }
-    else if (e.type !== 'spitter' && Math.abs(dx) < s.reach * s.scale * ACTOR + 2 && Math.abs(dd) < 7) { e.st = 'wind'; e.t = 0; }
+  if (e.cd <= 0 && attackersNow() < D.maxAtk && grounded) {
+    if (s.ai === 'ranged' && Math.abs(dd) < 6 && Math.abs(dx) > 50 && Math.abs(dx) < 180) { e.st = 'wind'; e.t = 0; }
+    else if (s.ai !== 'ranged' && Math.abs(dx) < s.reach * s.scale * ACTOR + 2 && Math.abs(dd) < 7 && dz > -10 && dz < 24) { e.st = 'wind'; e.t = 0; }
   }
 }
 
 // ---------- stage flow ----------
 function updateStage() {
-  const z = zones[zoneI];
-  const limit = z && !z.done ? z.cam : WORLD - W;
-  const target = clamp(player.x - W * 0.4, 0, limit);
-  if (!z || !z.on) camX += (target - camX) * 0.12; 
-  if (z && !z.on && camX >= z.cam - 1) {
-    z.on = true; camX = z.cam;
-    const list = z.list.slice(); for (let i = 0; i < D.extra; i++) list.push('grunt');
-    z.queue = list.map((t, i) => ({ t, side: i % 2 ? -1 : 1, at: i * 35 })); z.spawnT = 0;
-    banner = { txt: 'WAVE ' + (zoneI + 1) + '/' + zones.length, t: 70, col: '#fff' };
+  const S = STAGE(), z = zones[zoneI];
+  const limit = z && !z.done ? z.cam : S.world - W;
+  let target = clamp(player.x - W * 0.4, 0, limit);
+  if (z && z.trap && z.on && !z.done) target = z.cam; // puzzle room: show the whole room
+  if (!z || !z.on || z.trap) camX += (target - camX) * 0.12;
+  const arrive = z && !z.on && (z.trap ? player.x >= z.cam + 40 : camX >= z.cam - 1);
+  if (arrive) {
+    z.on = true; if (!z.trap) camX = z.cam;
+    if (z.trap) { trap.on = true; banner = { txt: 'TRAP AHEAD - WATCH THE PANEL', t: 150, col: '#4ff' }; }
+    else {
+      const list = z.list.slice(); for (let i = 0; i < D.extra; i++) list.push(S.foes.m);
+      z.queue = list.map((t, i) => ({ t, side: i % 2 ? -1 : 1, at: i * 35 })); z.spawnT = 0;
+      banner = { txt: 'WAVE ' + (zoneI + 1) + '/' + zones.length, t: 70, col: '#fff' };
+      if (z.boss) banner = { txt: 'BOSS: CAPTAIN LOAM', t: 120, col: '#fd4' };
+    }
   }
   if (z && z.on && !z.done) {
     z.spawnT++;
     while (z.queue.length && z.queue[0].at <= z.spawnT) { const q = z.queue.shift(); spawnEnemy(q.t, q.side); }
-    if (!z.queue.length && enemies.every(e => e.st === 'dead' || e.gone)) {
+    const cleared = z.trap ? trap.solved : (!z.queue.length && enemies.every(e => e.st === 'dead' || e.gone));
+    if (cleared) {
       z.done = true; zoneI++;
       if (zoneI >= zones.length) { clearTimer = 90; banner = { txt: 'ALL CLEAR!', t: 90, col: '#ff4' }; }
       else { banner = { txt: 'GO >', t: 120, col: '#ff4', go: true };
-        if (D.breather > 0) { const h = Math.round(player.maxHp * D.breather); player.hp = Math.min(player.maxHp, player.hp + h); pop(player.x, player.d, 54, '+' + h + ' HP', '#6f6'); snd(660, .15, 'triangle', .05, 300); } }
+        if (D.breather > 0) { const h = Math.round(player.maxHp * D.breather); player.hp = Math.min(player.maxHp, player.hp + h); pop(player.x, player.d, player.z + 54, '+' + h + ' HP', '#6f6'); snd(660, .15, 'triangle', .05, 300); } }
     }
+  }
+  // creepy zones: crossfade to the creepy variant of the station track while you're inside one
+  if (S.creepy) { const inC = S.creepy.some(([a, b]) => player.x >= a && player.x <= b); if (inC !== creepyNow) { creepyNow = inC; Music.play(inC ? S.music + '_creepy' : S.music, 1.6); } }
+}
+
+// ---------- the trap room (Myst-ish): shock plates + a wall panel that keeps replaying the safe path ----------
+// Plates are in 5 columns x 3 lanes. Between columns are safe metal rails where you can change lanes.
+// The panel lights one cell per column, column by column, then all at once, forever. Lane colours on the floor match panel rows.
+const LANE_COL = ['#4ff', '#f6f', '#fd4'];
+const laneOf = d => clamp(Math.floor(d / (DEPTH / 3 + 0.001)), 0, 2);
+function plateAt(x) { if (!trap) return -1; const rx = x - trap.x0; if (rx < 0) return -1; const c = Math.floor(rx / trap.colW); if (c >= trap.cols) return -1; return (rx - c * trap.colW) < trap.plate ? c : -1; }
+function updateTrap() {
+  if (!trap || trap.solved) return;
+  trap.t++; if (trap.flash) { trap.flash.t--; if (trap.flash.t <= 0) trap.flash = null; }
+  if (!trap.on) return;
+  const p = player, c = plateAt(p.x);
+  if (c >= 0 && p.st !== 'hurt') {
+    const l = laneOf(p.d);
+    if (trap.path[c] === l) trap.lit[c] = true;
+    else { // wrong plate: zap, sting, bounce back to the start. Never lethal, so it can't soft-lock you.
+      trap.flash = { c, l, t: 30 }; trap.lit = [];
+      const dmg = Math.max(2, Math.round(p.maxHp * 0.06 * D.dmg)); p.hp = Math.max(1, p.hp - dmg);
+      pop(p.x, p.d, p.z + 70, 'ZAP! -' + dmg, '#4ff'); spark(p.x, p.d, p.z + 30, '#bff', 12); shake = 5; hitstop = 6;
+      snd(1800, .15, 'sawtooth', .06, -1500); snd(90, .25, 'square', .05);
+      fx.push({ k: 'bolt', x: p.x, d: p.d, t: 14 });
+      p.x = trap.x0 - 18; p.z = 0; p.vz = 0; p.st = 'hurt'; p.t = 0; p.vx = 0; p.inv = 30;
+    }
+  }
+  if (p.x >= trap.exit) { trap.solved = true; banner = { txt: 'TRAP CLEARED!', t: 90, col: '#6f6' }; snd(660, .1, 'square', .05); setTimeout(() => snd(990, .2, 'square', .05), 100); }
+}
+function panelCell(c) { // which lane is lit on the panel for column c right now (or -1)
+  const T = trap.t % 210; if (T < 125) return Math.floor(T / 25) === c ? trap.path[c] : -1; if (T < 190) return trap.path[c]; return -1;
+}
+
+// ---------- CAPTAIN LOAM (station end boss, original): a worm in a bubble helmet driving a mustard janitor mech.
+// Moves: FOAM HOSE (3 foam globs fanned across the lanes), MOP CHARGE (telegraphed dash across the room), BELLY FLOP (big jump that lands on you + shockwave).
+const LOAM_LINES = ['NOBODY WORMS MY DECK!', 'MOP TIME!', 'YOU TRACKED MUD IN HERE!', 'SPLISH SPLASH!', 'CLEAN-UP ON AISLE YOU!', 'I JUST WAXED THIS FLOOR!'];
+function updateLoam(e, s, p) {
+  const dx = p.x - e.x, dd = p.d - e.d;
+  if (e.sayT > 0) e.sayT--;
+  if (!e.intro) { e.intro = true; e.say = 'NOBODY WORMS MY DECK!'; e.sayT = 120; e.cd = 90; }
+  if (e.st === 'wind') {
+    if (e.move === 'flop' && e.t === 18) { e.vz = 6.2; e.st = 'eatk'; e.t = 0; snd(200, .3, 'square', .05, 400); }
+    else if (e.t >= (e.move === 'charge' ? 40 : 30) && e.move !== 'flop') { e.st = 'eatk'; e.t = 0;
+      if (e.move === 'hose') { for (const o of [-14, 0, 14]) shots.push({ own: 'e', x: e.x + e.face * 26, d: clamp(e.d + o, 0, DEPTH), z: e.z + 30, vx: e.face * 2.6, dmg: Math.round(s.dmg * 0.6), life: 150, hit: new Set(), col: '#eff', foam: true }); snd(700, .25, 'triangle', .06, -400); }
+      if (e.move === 'charge') { e.vx = e.face * 4.6; snd(90, .4, 'sawtooth', .06, 60); } }
+    return;
+  }
+  if (e.st === 'eatk') {
+    if (e.move === 'hose') { if (e.t > 20) { e.st = 'rec'; e.t = 0; } return; }
+    if (e.move === 'charge') {
+      const hit = moveBy(e, e.vx, 0); if (e.t % 4 === 0) fx.push({ k: 'p', x: e.x - e.face * 20, d: e.d, z: e.z + 4, vx: -e.face, vz: 1, t: 16, col: '#ccc' });
+      if (Math.abs(p.x - e.x) < 22 && Math.abs(p.d - e.d) < 13 && Math.abs(p.z - e.z) < 24) hurtPlayer(s.dmg, e.face, true);
+      if (hit || e.t > 60 || e.x < camX + 24 || e.x > camX + W - 24) { e.vx = 0; e.st = 'rec'; e.t = 0; shake = 4; }
+      return;
+    }
+    if (e.move === 'flop') { // airborne: drift toward where you are, then slam
+      if (airborne(e)) { moveBy(e, clamp(p.x - e.x, -2.2, 2.2), clamp(p.d - e.d, -1.2, 1.2)); }
+      else if (e.t > 4) { shake = 9; ring(e.x, e.d, 56, '#fd4'); snd(60, .4, 'square', .08, -20);
+        if (Math.abs(p.x - e.x) < 46 && Math.abs(p.d - e.d) < 18 && !airborne(p)) hurtPlayer(s.dmg, Math.sign(p.x - e.x) || 1, true);
+        e.st = 'rec'; e.t = 0; }
+      return;
+    }
+  }
+  if (e.st === 'rec') { if (e.t > 36) { e.st = 'walk'; e.cd = s.cd * D.cd * (0.7 + Math.random() * 0.6); } return; }
+  e.face = dx > 0 ? 1 : -1;
+  if (p.st === 'ko') { e.st = 'idle'; return; }
+  // walk: keep a medium distance, line up in depth
+  const want = 70, tx = p.x - Math.sign(dx || 1) * want;
+  const mvx = Math.abs(tx - e.x) > 4 ? Math.sign(tx - e.x) * s.spd * D.spd : 0, mvd = Math.abs(dd) > 3 ? Math.sign(dd) * s.spd * D.spd * 0.6 : 0;
+  if (mvx || mvd) { moveBy(e, mvx, mvd); e.st = 'walk'; } else e.st = 'idle';
+  if (e.cd <= 0 && !airborne(e)) {
+    const r = Math.random(); e.move = Math.abs(dx) > 110 ? (r < 0.5 ? 'charge' : 'hose') : (r < 0.45 ? 'flop' : r < 0.75 ? 'hose' : 'charge');
+    if (e.move === 'charge') e.d += clamp(dd, -4, 4);
+    e.st = 'wind'; e.t = 0; e.say = LOAM_LINES[(Math.random() * LOAM_LINES.length) | 0]; e.sayT = 70;
   }
 }
 
@@ -689,10 +1057,10 @@ function updateItems() {
   const p = player;
   for (const it of items) {
     it.spin++; it.life--;
-    if (it.z > 0 || it.vz > 0) { it.z += it.vz; it.vz -= 0.2; it.x += it.vx; if (it.z <= 0) { it.z = 0; it.vz = it.vz < -1 ? -it.vz * 0.4 : 0; it.vx = 0; } }
+    const ig = groundAt(it.x, it.d); if (it.z > ig || it.vz > 0) { it.z += it.vz; it.vz -= 0.2; if (!blockedAt(it.x + it.vx, it.d, it.z)) it.x += it.vx; if (it.z <= ig) { it.z = ig; it.vz = it.vz < -1 ? -it.vz * 0.4 : 0; it.vx = 0; } } else it.z = ig;
     const dx = p.x - it.x, dd = p.d - it.d;
-    if (it.kind === 'piece' && Math.abs(dx) < 34 && Math.abs(dd) < 18 && p.st !== 'ko') { it.x += dx * 0.12; it.d += dd * 0.12; } // magnet
-    if (Math.abs(dx) < 10 && Math.abs(dd) < 9 && p.z < 12 && p.st !== 'ko') {
+    if (it.kind === 'piece' && Math.abs(dx) < 34 && Math.abs(dd) < 18 && Math.abs(p.z - it.z) < 30 && p.st !== 'ko') { it.x += dx * 0.12; it.d += dd * 0.12; } // magnet
+    if (Math.abs(dx) < 10 && Math.abs(dd) < 9 && Math.abs(p.z - it.z) < 14 && p.st !== 'ko') {
       it.got = true;
       if (it.kind === 'piece') { pieces++; score += 10; snd(1200 + (pieces % 5) * 120, .04, 'square', .03); if (pieces >= need()) levelUp(); }
     }
@@ -708,10 +1076,10 @@ function levelUp() {
 function updateShots() {
   for (const s of shots) {
     s.x += s.vx; s.life--;
-    if (s.own === 'p') { for (const e of enemies) if (!s.hit.has(e) && e.st !== 'dead' && Math.abs(e.x - s.x) < 12 && Math.abs(e.d - s.d) < 12) { s.hit.add(e); hitEnemy(e, s.dmg, true, Math.sign(s.vx)); if (!s.pierce) s.life = 0; }
+    if (s.own === 'p') { for (const e of enemies) if (!s.hit.has(e) && e.st !== 'dead' && Math.abs(e.x - s.x) < 12 && Math.abs(e.d - s.d) < 12 && Math.abs(e.z + 16 - s.z) < 24) { s.hit.add(e); hitEnemy(e, s.dmg, true, Math.sign(s.vx)); if (!s.pierce) s.life = 0; }
       for (const o of props) if (o.hp > 0 && Math.abs(o.x - s.x) < 10 && Math.abs(o.d - s.d) < 12) hitProp(o, 99); }
-    else if (Math.abs(player.x - s.x) < 8 && Math.abs(player.d - s.d) < 8 && player.z < 26 && player.inv <= 0) { hurtPlayer(s.dmg, Math.sign(s.vx), false); s.life = 0; spark(s.x, s.d, s.z, '#9f4', 6); }
-    if (s.x < camX - 40 || s.x > camX + W + 40) s.life = 0;
+    else if (Math.abs(player.x - s.x) < 8 && Math.abs(player.d - s.d) < 8 && Math.abs(player.z + 16 - s.z) < 16 && player.inv <= 0) { hurtPlayer(s.dmg, Math.sign(s.vx), false); s.life = 0; spark(s.x, s.d, s.z, '#9f4', 6); }
+    if (s.x < camX - 40 || s.x > camX + W + 40 || blockedAt(s.x, s.d, s.z)) s.life = 0;
   }
   shots = shots.filter(s => s.life > 0);
 }
@@ -756,7 +1124,7 @@ function update() {
     for (let i = 0; i < 3; i++) if (inBox(tap, 140, 86 + i * 22, 120, 18)) pick = i;
     if (pressed('pause')) pick = 0;
     if (pick === 0) scene = 'play'; if (pick === 1) { resetStage(); scene = 'play'; } if (pick === 2) scene = 'select';
-  } else if (scene === 'clear') { if ((ok || tap) && frame % 1 === 0) scene = 'select'; }
+  } else if (scene === 'clear') { if (ok || tap) { if (stageId === 'downtown') { stageId = 'station'; resetStage(); scene = 'play'; snd(880, .15); } else scene = 'select'; } }
   tap = null; prevCopy();
 }
 function prevCopy() { for (const k in cur) prev[k] = cur[k]; tap = null; }
@@ -795,6 +1163,7 @@ function drawProp(o, x, y) {
   const f = o.flash > 0;
   ctx.fillStyle = '#120a1c'; ctx.fillRect(x - 10, y - 19, 20, 19);
   if (o.type === 'crate') { ctx.fillStyle = f ? '#fff' : '#a8743c'; ctx.fillRect(x - 9, y - 18, 18, 17); ctx.fillStyle = '#6a4420'; ctx.fillRect(x - 9, y - 10, 18, 1); ctx.fillRect(x - 1, y - 18, 2, 17); }
+  else if (o.type === 'pod') { ctx.fillStyle = f ? '#fff' : '#5a6aa0'; ctx.fillRect(x - 9, y - 18, 18, 17); ctx.fillStyle = '#fd4'; ctx.fillRect(x - 9, y - 12, 18, 2); ctx.fillStyle = '#4ff'; ctx.fillRect(x - 2, y - 16, 4, 2); }
   else { ctx.fillStyle = f ? '#fff' : '#555'; ctx.fillRect(x - 9, y - 18, 18, 17); ctx.fillStyle = '#3c8a3c'; ctx.fillRect(x - 7, y - 16, 14, 10); ctx.fillStyle = '#ff3'; ctx.fillRect(x - 1, y - 14, 3, 2); }
 }
 function bar(x, y, w, h, v, col, back = '#300') { ctx.fillStyle = '#000'; ctx.fillRect(x - 1, y - 1, w + 2, h + 2); ctx.fillStyle = back; ctx.fillRect(x, y, w, h); ctx.fillStyle = col; ctx.fillRect(x, y, Math.round(w * clamp(v, 0, 1)), h); }
@@ -823,36 +1192,44 @@ function render() {
   if (scene === 'diff') return drawDiff(), ctx.restore();
   const sh = shake > 0 ? (Math.random() - .5) * shake : 0; ctx.translate(Math.round(sh), 0);
   const cx = Math.floor(camX);
-  drawBG(cx);
+  STAGE().bg()(cx);
+  drawTrap(cx);
   const list = [];
+  for (const b of boxes) list.push([b.d0 - 0.5, () => drawBox(b, cx)]);
   for (const o of props) list.push([o.d, () => { shadow(o.x - cx, GROUND + o.d, 22); drawProp(o, o.x - cx, GROUND + o.d); }]);
-  for (const it of items) list.push([it.d, () => { shadow(it.x - cx, GROUND + it.d, 8); drawItem(it, it.x - cx, sy(it)); }]);
-  for (const e of enemies) list.push([e.d, () => { shadow(e.x - cx, GROUND + e.d, 22 * ENEMY[e.type].scale); const fl = e.hitT > 3 || (e.st === 'wind' && (e.t >> 2) % 2 && e.type === 'brute');
+  for (const it of items) list.push([it.d, () => { shadow(it.x - cx, GROUND + it.d - groundAt(it.x, it.d), 8); drawItem(it, it.x - cx, sy(it)); }]);
+  for (const e of enemies) list.push([e.d, () => { shadow(e.x - cx, GROUND + e.d - groundAt(e.x, e.d), 22 * ENEMY[e.type].scale); const fl = e.hitT > 3 || (e.st === 'wind' && (e.t >> 2) % 2 && ENEMY[e.type].ai !== 'melee' && ENEMY[e.type].ai !== 'ranged');
     const a = e.st === 'dead' ? ((e.t >> 2) % 2 ? 0.3 : 1) : 1; drawEnemy(e, Math.round(e.x - cx), Math.round(sy(e)), e.face, fl, a);
-    if (e.st === 'stun') text('*', e.x - cx, sy(e) - 62, 1, '#ff4', 'center');
-    if (e.type === 'brute' && e.st !== 'dead') bar(Math.round(e.x - cx - 20), Math.round(sy(e) - 92), 40, 2, e.hp / e.maxHp, '#f44'); }]);
+    if (e.st === 'down' && e.dizzy && !airborne(e)) for (let i = 0; i < 3; i++) { const a = frame * 0.15 + i * 2.1; text('*', e.x - cx + Math.cos(a) * 12, sy(e) - 22 + Math.sin(a) * 3, 1, '#ff4', 'center', null); } // dizzy stars over the laid-out body
+    if (e.type === 'brute' && e.st !== 'dead') bar(Math.round(e.x - cx - 20), Math.round(sy(e) - 92), 40, 2, e.hp / e.maxHp, '#f44');
+    if (e.say && e.sayT > 0) drawBubble(e.say, e.x - cx, sy(e) - 100); }]);
   const p = player;
-  list.push([p.d, () => { shadow(p.x - cx, GROUND + p.d, 22); if (!(p.inv > 0 && (p.inv >> 2) % 2 && p.st !== 'ko')) drawFighter(F.id, p.st === 'ko' || p.st === 'down' ? { ...p, st: 'hurt' } : p, Math.round(p.x - cx), Math.round(sy(p)), p.face, false); }]);
+  list.push([p.d, () => { shadow(p.x - cx, GROUND + p.d - groundAt(p.x, p.d), 22); if (!(p.inv > 0 && (p.inv >> 2) % 2 && p.st !== 'ko')) drawFighter(F.id, p, Math.round(p.x - cx), Math.round(sy(p)), p.face, false); }]);
   for (const s of shots) list.push([s.d, () => { shadow(s.x - cx, GROUND + s.d, 8); ctx.fillStyle = '#120a1c'; const x = Math.round(s.x - cx), y = Math.round(sy(s));
     if (s.own === 'p') { ctx.fillRect(x - 7, y - 10, 14, 20); ctx.fillStyle = s.col; ctx.fillRect(x - 6, y - 9, 12, 18); ctx.fillStyle = '#fff'; ctx.fillRect(x - 2, y - 7, 4, 14); }
+    else if (s.foam) { ctx.fillRect(x - 6, y - 5, 12, 10); ctx.fillStyle = s.col; ctx.fillRect(x - 5, y - 4, 10, 8); ctx.fillStyle = '#9cd'; ctx.fillRect(x - 2, y - 1, 3, 3); ctx.fillRect(x + 2, y - 3, 2, 2); }
     else { ctx.fillRect(x - 4, y - 4, 8, 8); ctx.fillStyle = s.col; ctx.fillRect(x - 3, y - 3, 6, 6); } }]);
   for (const f of fx) if (f.k === 'ghost') list.push([f.d - 0.1, () => drawFighter(F.id, { st: 'atk', anim: 0, z: f.z, t: 0 }, Math.round(f.x - cx), Math.round(GROUND + f.d - f.z), f.face, true, f.t / 24)]);
   list.sort((a, b) => a[0] - b[0]).forEach(l => l[1]());
+  drawCreepy(cx);
   for (const f of fx) {
     const x = Math.round(f.x - cx);
     if (f.k === 'p') { ctx.fillStyle = f.col; ctx.fillRect(x, Math.round(GROUND + f.d - f.z), 2, 2); }
     if (f.k === 'n') text(f.txt, x, Math.round(GROUND + f.d - f.z), 1, f.col, 'center');
+    if (f.k === 'bolt') { ctx.fillStyle = (f.t >> 1) % 2 ? '#fff' : '#4ff'; let bx = x; for (let y = 22; y < GROUND + f.d - 10; y += 8) { const nx = x + ((y * 7 + f.t * 13) % 9) - 4; ctx.fillRect(Math.min(bx, nx), y, Math.abs(nx - bx) + 2, 8); bx = nx; } }
     if (f.k === 'r') { ctx.strokeStyle = f.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(x, GROUND + f.d - 10, f.r, f.r * 0.35, 0, 0, 7); ctx.stroke(); }
   }
   drawHUD();
+  const boss = enemies.find(e => ENEMY[e.type].ai === 'loam' && e.st !== 'dead');
+  if (boss) { text(ENEMY[boss.type].name, W / 2, 30, 1, '#fd4', 'center'); bar(W / 2 - 80, 37, 160, 4, boss.hp / boss.maxHp, '#f84'); }
   if (scene === 'pause') { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, W, H); text('PAUSED', W / 2, 60, 3, '#fff', 'center');
     ['RESUME', 'RESTART STAGE', 'CHARACTER SELECT'].forEach((s, i) => text((pauseIdx === i ? '> ' : '  ') + s, W / 2, 90 + i * 22, 1, pauseIdx === i ? '#ff4' : '#ccc', 'center')); }
   if (scene === 'clear') { ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(0, 0, W, H);
-    text('STAGE CLEAR - TEST', W / 2, 50, 3, '#ff4', 'center');
+    text(stageId === 'downtown' ? 'STAGE CLEAR - TEST' : 'STATION CLEAR - TEST', W / 2, 50, 3, '#ff4', 'center');
     const secs = Math.floor(stats.t / 60);
     ['FIGHTER  ' + F.name, 'MODE     ' + D.name, 'TIME     ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'), 'KOS      ' + stats.ko, 'LEVEL    ' + level, 'TRIES    ' + tries, 'SCORE    ' + score]
       .forEach((s, i) => text(s, W / 2 - 60, 84 + i * 11, 1, '#fff'));
-    if ((frame >> 4) % 2) text('PRESS J / TAP TO RETURN', W / 2, 172, 1, '#4ff', 'center'); }
+    if ((frame >> 4) % 2) text(stageId === 'downtown' ? 'PRESS J / TAP: NEXT STAGE - SPACE STATION >' : 'PRESS J / TAP TO RETURN', W / 2, 172, 1, '#4ff', 'center'); }
   ctx.restore();
 }
 const LOGO = { P:['####.','#...#','#...#','####.','#....','#....','#....'], I:['#####','..#..','..#..','..#..','..#..','..#..','#####'],
@@ -919,4 +1296,4 @@ requestAnimationFrame(loop);
 window.__pieces = { get cam() { return camX; }, showcase(g, scale) { const keep = ctx; ctx = g; g.imageSmoothingEnabled = false; g.fillStyle = '#2a1a44'; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
     const poses = [['IDLE', { st: 'idle', anim: 0, z: 0 }], ['WALK', { st: 'walk', anim: 5, z: 0 }], ['ATTACK', { st: 'atk', anim: 0, z: 0, combo: 2 }], ['JUMP', { st: 'air', anim: 0, z: 2 }], ['HURT', { st: 'hurt', anim: 0, z: 0 }], ['SPECIAL', { st: 'spc', anim: 0, z: 0 }]];
     poses.forEach(([n, e], i) => { g.save(); g.translate(110 + i * 210, g.canvas.height - 30); g.scale(scale, scale); drawFighter('nordic', e, 0, 0, 1, false); g.restore(); });
-    ctx = keep; }, get scene() { return scene; }, set scene(v) { scene = v; }, get player() { return player; }, get enemies() { return enemies; }, start(f = 0, d = 1) { selIdx = f; diffIdx = d; D = DIFF[DIFFS[d]]; F = FIGHTERS[f]; newGame(); scene = 'play'; }, setCam(x) { camX = x; } };
+    ctx = keep; }, get scene() { return scene; }, set scene(v) { scene = v; }, get player() { return player; }, get enemies() { return enemies; }, start(f = 0, d = 1, stage) { selIdx = f; diffIdx = d; D = DIFF[DIFFS[d]]; F = FIGHTERS[f]; newGame(); if (stage) { stageId = stage; resetStage(); } scene = 'play'; }, get trap() { return trap; }, get boxes() { return boxes; }, get stage() { return stageId; }, get zoneI() { return zoneI; }, get creepy() { return creepyNow; }, get music() { return Music.curName; }, groundAt: (x, d) => groundAt(x, d), tp(x, d) { player.x = x; player.d = d; camX = Math.max(0, x - 160); }, zoneSkip(i) { for (let k = 0; k < i; k++) { zones[k].on = zones[k].done = true; } zoneI = i; if (trap && i > 2) trap.solved = true; enemies = []; camX = zones[i] ? zones[i].cam - 10 : camX; player.x = (zones[i] ? zones[i].cam : camX) + 175; player.z = groundAt(player.x, player.d); }, setCam(x) { camX = x; } };
