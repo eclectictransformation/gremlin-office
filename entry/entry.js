@@ -41,6 +41,15 @@
       badge: "Open to everyone"
     },
     {
+      id: "learn",
+      enabled: true,
+      kicker: "Learn",
+      title: "or are you here to learn?",
+      blurb: "A quiet corner for education topics, workshops, and resources.",
+      href: "learn/",
+      action: "Open Learn"
+    },
+    {
       id: "local_parks",
       enabled: true,
       kicker: "The trailhead",

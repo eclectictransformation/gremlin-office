@@ -13,6 +13,12 @@
 <script src="../access/config.js"></script>
 <script src="../access/dictate.js" defer></script>
 <script src="../access/access.js" data-root="../"></script>
+<script src="../access/categories.js"></script>
+<script src="../learn/live-store-flag.js"></script>
+<script src="../learn/learn-live-store.js"></script>
+<script src="../learn/learn-state.js"></script>
+<script src="../learn/learn-data.js"></script>
+<script src="../learn/admin-tab.js"></script>
 </head>
 <body>
 <main class="wrap wide da-bar-slot">
@@ -30,6 +36,7 @@
       <button class="tab" role="tab" data-tab="waivers" aria-selected="false" type="button">Event waivers <span id="wn"></span></button>
       <button class="tab" role="tab" data-tab="parks" aria-selected="false" type="button">Parks <span id="pn"></span></button>
       <button class="tab" role="tab" data-tab="leads" aria-selected="false" type="button">Business tools leads <span id="ln"></span></button>
+      <button class="tab" role="tab" data-tab="learn" aria-selected="false" type="button">Learn</button>
       <button class="tab" role="tab" data-tab="settings" aria-selected="false" type="button">Settings</button>
     </div>
     <section class="card" id="panel" aria-live="polite"></section>
@@ -444,6 +451,11 @@
           (t.held ? "<button class=\"da-btn ghost\" data-showheld=\"" + t.id + "\">Read and release</button><div data-heldbox=\"" + t.id + "\"></div>" : "") + "</div>";
       }).join("") : "<p>No conversations yet.</p>";
     }
+    if (tab === "learn") {
+      if (window.DesksLearnAdmin) await window.DesksLearnAdmin.draw(p);
+      else p.innerHTML = "<h2>Learn</h2><p>The Learn controls could not be loaded.</p>";
+      return;
+    }
     if (tab === "settings") {
       var d = await api.adminDestination();
       h = "<h2>Where tickets go</h2><p>Tickets from this site go to <b>" + esc(d.label || "") + "</b>:</p><p class=\"note\">" + esc(d.to || "") + "</p>" +
@@ -452,6 +464,7 @@
         "<h2 style=\"margin-top:1.2rem\">Guest samples</h2><p class=\"small\">Guests get " + C.GUEST.samplesPerRoomPerVisit + " short try per room per visit (up to " + C.GUEST.maxChars + " characters, easy version only). New sign-ups stay at guest level until you approve them. Approved members can send " + 3 + " tickets a day.</p>";
     }
     p.innerHTML = h;
+    if (tab === "people" && window.DesksAccessCats) { var catMembers = await window.DesksAccessCats.decorate(members); p.insertAdjacentHTML("afterbegin", window.DesksAccessCats.peopleHtml(catMembers)); window.DesksAccessCats.wirePeople(p, draw); }
     p.querySelectorAll("[data-st]").forEach(function (b) { b.onclick = async function () { await api.adminSetStatus(b.dataset.u, b.dataset.st); draw(); }; });
     p.querySelectorAll("[data-area]").forEach(function (c) { c.onchange = async function () { try { await api.adminSetArea(c.dataset.u, c.dataset.area, c.checked); } catch (e) { alert(e.message); } draw(); }; });
     p.querySelectorAll("[data-savenote]").forEach(function (b) { b.onclick = async function () { var ta = p.querySelector('[data-note="' + b.dataset.savenote + '"]'); try { await api.adminSetNote(+b.dataset.savenote, ta.value.trim()); b.textContent = "Saved"; } catch (e) { alert(e.message); } }; });
