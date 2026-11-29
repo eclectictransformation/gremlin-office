@@ -1,0 +1,21 @@
+html,body{margin:0;height:100%;background:#0b0618;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#game{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;background:#000;outline:none}
+#touch{position:fixed;inset:0;pointer-events:none;display:none;font-family:monospace}
+#touch.on{display:block}
+#dpad{position:absolute;pointer-events:auto;left:calc(14px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));width:150px;height:150px;touch-action:none}
+#dpad .k{position:absolute;width:33.3%;height:33.3%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.45);box-sizing:border-box;border-radius:8px;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:bold}
+#dpad .k.on{background:rgba(120,230,255,.55)}
+#dpad .up{left:33.3%;top:0}#dpad .dn{left:33.3%;bottom:0}#dpad .lf{left:0;top:33.3%}#dpad .rt{right:0;top:33.3%}
+#dpad .mid{left:33.3%;top:33.3%;background:rgba(255,255,255,.06);border-style:dashed}
+#btns{position:absolute;pointer-events:none;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));width:200px;height:170px}
+.btn{position:absolute;pointer-events:auto;border-radius:50%;border:3px solid rgba(255,255,255,.7);color:#fff;font-weight:bold;font-size:13px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;touch-action:none;text-shadow:0 1px 0 #000}
+.btn.on{filter:brightness(1.6);transform:scale(.94)}
+#bA{width:92px;height:92px;right:0;bottom:0;background:rgba(230,60,80,.6)}
+#bB{width:72px;height:72px;right:100px;bottom:0;background:rgba(60,140,240,.6)}
+#bS{width:72px;height:72px;right:20px;bottom:100px;background:rgba(240,190,40,.65)}
+#bP{position:absolute;pointer-events:auto;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:64px;height:30px;border-radius:8px;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.5);color:#fff;font-weight:bold;font-size:12px;display:flex;align-items:center;justify-content:center}
+@media (orientation:portrait){
+  #dpad{width:min(44vw,190px);height:min(44vw,190px);bottom:calc(24px + env(safe-area-inset-bottom))}
+  #btns{width:min(50vw,220px);height:190px;bottom:calc(24px + env(safe-area-inset-bottom))}
+  #bP{top:auto;bottom:calc(min(44vw,190px) + 40px + env(safe-area-inset-bottom))}
+}
