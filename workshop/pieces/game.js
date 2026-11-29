@@ -336,7 +336,7 @@ const ENEMY = { // ai: melee | ranged | boss ; hop: can jump onto boxes
   brute:    { hp:200, dmg:16, spd:0.45, reach:36, wind:40, cd:110, pieces:14, score:1000, scale:1.35, ai:'boss', armor:true },
   worm:     { hp:28,  dmg:8,  spd:0.8,  reach:20, wind:16, cd:80,  pieces:3,  score:120,  scale:1,    ai:'melee',  hop:true },
   spitworm: { hp:22,  dmg:7,  spd:0.65, reach:0,  wind:26, cd:120, pieces:4,  score:160,  scale:1,    ai:'ranged' },
-  loam:     { hp:460, dmg:15, spd:0.55, reach:34, wind:30, cd:70,  pieces:20, score:3000, scale:1.3,  ai:'loam', armor:true, name:'CAPTAIN LOAM' }, // station end boss (original)
+  tim:      { hp:460, dmg:11, spd:0.55, reach:34, wind:30, cd:90,  pieces:20, score:3000, scale:1.3,  ai:'tim', armor:true, name:'SPACE WORM TIM' }, // station end boss (original)
 };
 const FIGHTERS = [
   { id:'human', name:'EARTHLING', sub:'HUMAN', spd:1.3, jump:4.4, grav:0.26, hp:100, pow:3, rng:2, sp:'BOOMBOX BLAST', col:'#e33',
@@ -371,6 +371,7 @@ function pose(e) {
   const bob = e.st === 'idle' ? (Math.sin(e.anim * 0.08) > 0 ? 0 : 1) : (e.st === 'walk' ? (Math.abs(walk) > 0.7 ? 1 : 0) : 0);
   let arm = 0; // 0 rest, 1 extended
   if (e.st === 'atk' || e.st === 'airatk' || e.st === 'eatk') arm = 1;
+  if (e.st === 'climb') return { sw: ((e.z >> 2) % 2) ? 2 : -2, bob: (e.z >> 2) % 2, arm: 1, air: false, hurt: false, wind: false, spc: false };
   return { sw: Math.round(walk * 3), bob, arm, air: e.z > (e.gh || 0) + 0.5 && e.st !== 'down', hurt: e.st === 'hurt' || e.st === 'stun', wind: e.st === 'wind', spc: e.st === 'spc' };
 }
 function legs(o, k, colL, colS, legH, gap, w = 3) {
@@ -493,7 +494,7 @@ function drawFighter(id, e, sx, sy, face, flash, alpha = 1) {
   ROT = rot; flush(sx, sy, face, ACTOR, flash, alpha);
 }
 function drawEnemy(e, sx, sy, face, flash, alpha) {
-  const rot = lyingRot(e); if (e.st === 'hurt' && e.t > 6) sx += (e.t % 4 < 2 ? 1 : -1); // flinch shake
+  const rot = lyingRot(e); if (e.st === 'hurt' && e.t < 6) sx += (e.t % 4 < 2 ? 1 : -1); // flinch shake
   if (WORMS[e.type]) { WORMS[e.type](e, pose(e)); ROT = rot; return flush(sx, sy, face, ENEMY[e.type].scale * ACTOR, flash, alpha); }
   const k = pose(e); const b = k.bob; const lean = k.hurt ? -2 : k.wind ? -1 : (k.arm ? 2 : 0);
   if (e.type === 'grunt') {
@@ -597,9 +598,9 @@ function wormBody(e, k, body, belly, spot, eye) {
 const WORMS = {
   worm: (e, k) => wormBody(e, k, '#8a5ad0', '#c9a8f0', '#f6c', '#ff4'),
   spitworm: (e, k) => { wormBody(e, k, '#e8822a', '#f8c890', '#7f3', '#bff'); if (k.wind) P(5, -40, 6 + ((e.t >> 2) % 2), 4, '#9f4'); }, // goo bubbling in its mouth
-  // CAPTAIN LOAM: pink worm with a walrus moustache inside a glass bubble helmet, riding a mustard/olive janitor mech
+  // SPACE WORM TIM: pink worm with a walrus moustache inside a glass bubble helmet, riding a mustard/olive janitor mech
   // with a green foam tank and hose, hazard stripes, claw hands. (Deliberately not the classic hero suit/head/blaster.)
-  loam: (e, k) => {
+  tim: (e, k) => {
     const a = e.anim || 0, b = k.bob, crouch = k.wind && e.move === 'flop' ? 3 : 0, stomp = k.sw;
     const MU = '#e0a82a', MD = '#b07e18', OL = '#6e7a3a', GR = '#4cbf6a', ST = '#9aa0b0';
     P(-17, -38 + b + crouch, 6, 18, GR); P(-16, -44 + b + crouch, 3, 6, '#888'); P(-16, -46 + b + crouch, 3, 2, (a >> 3) % 2 ? '#ccc' : '#999'); // foam tank + exhaust
@@ -661,10 +662,20 @@ function drawCreepy(cx) { // darker lights + red emergency pulse in creepy zones
     ctx.fillStyle = `rgba(255,30,60,${pulse.toFixed(3)})`; ctx.fillRect(Math.max(0, x0), 0, Math.min(W, x1) - Math.max(0, x0), H);
     if ((frame >> 3) % 9 === 0) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(Math.max(0, x0), 0, Math.min(W, x1) - Math.max(0, x0), H); } } // light flicker
 }
+function drawLadder(b, cx) { // original pixel ladder on the box's front face: 2 rails, rungs every 6 px, handrail hoops over the top
+  const lx = Math.round(b.ladder - cx), base = GROUND + b.d1 + 1, top = base - b.h - 9, st = b.kind === 'mtower';
+  const rail = st ? '#c8d4e0' : '#d84a2a', rung = st ? '#fd4' : '#e8a070';
+  ctx.fillStyle = '#120a1c'; ctx.fillRect(lx - 7, top - 1, 3, base - top + 1); ctx.fillRect(lx + 4, top - 1, 3, base - top + 1);
+  for (let y = base - 4; y > top + 2; y -= 6) ctx.fillRect(lx - 6, y - 1, 12, 3);
+  ctx.fillStyle = rail; ctx.fillRect(lx - 6, top, 1, base - top); ctx.fillRect(lx + 5, top, 1, base - top);
+  ctx.fillStyle = rung; for (let y = base - 4; y > top + 2; y -= 6) ctx.fillRect(lx - 5, y, 10, 1);
+  if (st) { ctx.fillStyle = '#fd4'; ctx.fillRect(lx - 8, base - 2, 16, 2); ctx.fillStyle = '#222'; for (let i = 0; i < 16; i += 4) ctx.fillRect(lx - 8 + i, base - 2, 2, 2); }
+  if ((frame >> 5) % 2 && !player.lad) { ctx.fillStyle = '#fff'; ctx.fillRect(lx - 1, base - 12, 2, 1); ctx.fillRect(lx - 2, base - 11, 4, 1); } // little "climb" hint arrow
+}
 function drawBox(b, cx) {
   const x = Math.round(b.x0 - cx), w = b.x1 - b.x0, dep = b.d1 - b.d0, topY = GROUND + b.d0 - b.h, frontY = GROUND + b.d1 - b.h;
   if (x > W || x + w < 0) return;
-  const C = { dumpster: ['#4a9a5a', '#2a5a3a', '#1e4028'], steel: ['#a8aec4', '#6a7090', '#4a5070'], dock: ['#9a8aaa', '#6a5a7a', '#4a3a5a'], cargo: ['#5a6aa0', '#33406a', '#232c4a'], catwalk: ['#6a6a98', '#3a3a5a', '#2a2a40'] }[b.kind];
+  const C = { dumpster: ['#4a9a5a', '#2a5a3a', '#1e4028'], steel: ['#a8aec4', '#6a7090', '#4a5070'], dock: ['#9a8aaa', '#6a5a7a', '#4a3a5a'], cargo: ['#5a6aa0', '#33406a', '#232c4a'], catwalk: ['#6a6a98', '#3a3a5a', '#2a2a40'], scaffold: ['#b07a3a', '#6a4a2a', '#3a2818'], mtower: ['#5a7088', '#2e3e52', '#1c2836'] }[b.kind];
   ctx.fillStyle = 'rgba(10,0,20,.45)'; ctx.fillRect(x + 2, GROUND + b.d1, w, 3);
   ctx.fillStyle = '#120a1c'; ctx.fillRect(x - 1, topY - 1, w + 2, dep + b.h + 2);
   ctx.fillStyle = C[0]; ctx.fillRect(x, topY, w, dep);
@@ -674,6 +685,18 @@ function drawBox(b, cx) {
   if (b.kind === 'dumpster') { ctx.fillStyle = '#1e4028'; ctx.fillRect(x, topY + 2, w, 1); ctx.fillStyle = '#ddd'; ctx.fillRect(x + 4, frontY + 4, 10, 4); }
   if (b.kind === 'dock') { ctx.fillStyle = '#fd4'; for (let i = 0; i < w; i += 8) ctx.fillRect(x + i, frontY, 4, 2); }
   if (b.kind === 'cargo') { for (let i = 0; i < w; i += 8) { ctx.fillStyle = (i / 8) % 2 ? '#222' : '#fd4'; ctx.fillRect(x + i, frontY + b.h - 4, Math.min(8, w - i), 3); } ctx.fillStyle = (frame >> 4) % 2 ? '#4ff' : '#2aa'; ctx.fillRect(x + 3, frontY + 3, 3, 2); }
+  if (b.kind === 'scaffold') { // construction scaffold: planks on top, cross-braced pipe frame
+    ctx.fillStyle = '#c8924a'; for (let i = 0; i < w; i += 9) ctx.fillRect(x + i, topY, 7, dep);
+    ctx.fillStyle = '#2a1a10'; ctx.fillRect(x + 2, frontY + 3, w - 4, b.h - 3);
+    ctx.fillStyle = '#e8803a'; ctx.fillRect(x, frontY, 3, b.h); ctx.fillRect(x + w - 3, frontY, 3, b.h); ctx.fillRect(x, frontY, w, 3); ctx.fillRect(x, frontY + (b.h >> 1), w, 2);
+    for (let i = 0; i < b.h - 4; i++) { ctx.fillRect(x + 3 + Math.round(i * (w - 6) / (b.h - 4)), frontY + 3 + i, 1, 1); }
+    ctx.fillStyle = '#fd4'; ctx.fillRect(x + w - 22, frontY + 8, 18, 6); ctx.fillStyle = '#222'; ctx.fillRect(x + w - 20, frontY + 10, 14, 2); }
+  if (b.kind === 'mtower') { // maintenance tower: riveted plates, warning light, vent
+    ctx.fillStyle = C[2]; for (let j = 8; j < b.h; j += 12) ctx.fillRect(x, frontY + j, w, 1);
+    ctx.fillStyle = '#8aa0b8'; for (let j = 4; j < b.h; j += 12) for (let i = 4; i < w; i += 10) ctx.fillRect(x + i, frontY + j, 1, 1);
+    ctx.fillStyle = (frame >> 3) % 2 ? '#f44' : '#822'; ctx.fillRect(x + w - 8, topY - 3, 4, 3);
+    ctx.fillStyle = '#12202c'; ctx.fillRect(x + w - 20, frontY + 18, 14, 10); ctx.fillStyle = C[1]; for (let i = 0; i < 4; i++) ctx.fillRect(x + w - 20, frontY + 19 + i * 2.5, 14, 1); }
+  if (b.ladder != null) drawLadder(b, cx);
   if (b.kind === 'catwalk') { ctx.fillStyle = '#5a5a88'; for (let i = 2; i < w; i += 5) ctx.fillRect(x + i, topY, 1, dep); ctx.fillStyle = '#4ff'; ctx.fillRect(x, frontY + 2, w, 1); ctx.fillStyle = C[1]; ctx.fillRect(x, frontY, w, b.h); ctx.fillStyle = '#16163a'; ctx.fillRect(x + 4, frontY + 4, w - 8, b.h - 4); ctx.fillStyle = C[1]; for (let i = 8; i < w - 8; i += 20) ctx.fillRect(x + i, frontY + 4, 3, b.h - 4); }
 }
 function drawTrap(cx) {
@@ -726,14 +749,16 @@ const START_STAGE = (/[?&]stage=(\w+)/.exec(location.search) || [])[1] === 'stat
 const STAGES = {
   downtown: { name: 'LAST BLOCK ON MAIN ST.', world: 1900, music: 'downtown', bg: () => drawBG, foes: { m: 'grunt', r: 'spitter', b: 'brute' },
     zones: [{ cam: 180, list: 'mmm' }, { cam: 600, list: 'mrmm' }, { cam: 1050, list: 'mrmrm' }, { cam: 1500, list: 'bmr' }],
-    props: [[520, 8], [560, 40], [900, 12], [1240, 50], [1290, 20], [1600, 34]],
+    props: [[520, 8], [560, 40], [850, 44], [1240, 50], [1290, 20], [1600, 34]],
     boxes: [ { x0: 395, x1: 440, d0: 2, d1: 18, h: 22, kind: 'dumpster' }, { x0: 735, x1: 765, d0: 34, d1: 50, h: 20, kind: 'steel' }, { x0: 765, x1: 795, d0: 34, d1: 50, h: 40, kind: 'steel' },
-      { x0: 1130, x1: 1250, d0: 0, d1: 14, h: 24, kind: 'dock' }, { x0: 1385, x1: 1415, d0: 42, d1: 58, h: 20, kind: 'steel' }, { x0: 1660, x1: 1710, d0: 4, d1: 20, h: 26, kind: 'dumpster' } ] },
-  station: { name: 'DECK 7 - ORBITAL STATION', world: 2300, music: 'station', bg: () => drawStationBG, foes: { m: 'worm', r: 'spitworm', b: 'loam' }, creepy: [[460, 900], [1330, 1800]], // creepy zones: darker lights + creepy music variant
+      { x0: 1130, x1: 1250, d0: 0, d1: 14, h: 24, kind: 'dock' }, { x0: 1385, x1: 1415, d0: 42, d1: 58, h: 20, kind: 'steel' }, { x0: 1660, x1: 1710, d0: 4, d1: 20, h: 26, kind: 'dumpster' },
+      { x0: 890, x1: 960, d0: 0, d1: 12, h: 58, kind: 'scaffold', ladder: 912, bonus: 4 } ] }, // ladder scaffold (too tall to jump onto)
+  station: { name: 'DECK 7 - ORBITAL STATION', world: 2300, music: 'station', bg: () => drawStationBG, foes: { m: 'worm', r: 'spitworm', b: 'tim' }, creepy: [[460, 900], [1330, 1800]], // creepy zones: darker lights + creepy music variant
     zones: [{ cam: 150, list: 'mmm' }, { cam: 550, list: 'mrmm' }, { cam: 950, trap: true }, { cam: 1350, list: 'mmrmr' }, { cam: 1850, list: 'bmm', boss: true }],
     props: [[480, 10], [700, 46], [1500, 30], [1980, 12]],
     boxes: [ { x0: 300, x1: 345, d0: 4, d1: 22, h: 24, kind: 'cargo' }, { x0: 610, x1: 740, d0: 0, d1: 12, h: 20, kind: 'catwalk' }, { x0: 815, x1: 850, d0: 40, d1: 58, h: 22, kind: 'cargo' },
-      { x0: 1420, x1: 1455, d0: 38, d1: 56, h: 22, kind: 'cargo' }, { x0: 1455, x1: 1490, d0: 38, d1: 56, h: 44, kind: 'cargo' }, { x0: 1570, x1: 1710, d0: 0, d1: 12, h: 20, kind: 'catwalk' }, { x0: 1960, x1: 2000, d0: 44, d1: 60, h: 24, kind: 'cargo' } ],
+      { x0: 1420, x1: 1455, d0: 38, d1: 56, h: 22, kind: 'cargo' }, { x0: 1455, x1: 1490, d0: 38, d1: 56, h: 44, kind: 'cargo' }, { x0: 1570, x1: 1710, d0: 0, d1: 12, h: 20, kind: 'catwalk' }, { x0: 1960, x1: 2000, d0: 44, d1: 60, h: 24, kind: 'cargo' },
+      { x0: 1505, x1: 1560, d0: 0, d1: 12, h: 60, kind: 'mtower', ladder: 1522, bonus: 4 } ], // maintenance tower + ladder (after the trap room)
     trap: { x0: 1060, cols: 5, plate: 30, seam: 12, panelX: 968 } },
 };
 const STAGE = () => STAGES[stageId];
@@ -745,6 +770,7 @@ function resetStage() {
   player.maxHp = F.hp + bonusHp; player.hp = player.maxHp;
   enemies = []; items = []; shots = []; fx = []; cameo = null;
   boxes = S.boxes.map(b => ({ ...b }));
+  for (const b of boxes) for (let i = 0; i < (b.bonus || 0); i++) items.push({ kind: 'piece', x: b.x0 + 14 + i * ((b.x1 - b.x0 - 28) / Math.max(1, b.bonus - 1)), d: (b.d0 + b.d1) / 2, z: b.h, vz: 0, vx: 0, life: 1e9, spin: i * 7 });
   props = S.props.map(([x, d]) => ({ x, d, z: 0, hp: 10, type: stageId === 'station' ? 'pod' : (Math.random() < 0.5 ? 'crate' : 'tvbox'), flash: 0 }));
   zones = S.zones.map(z => ({ ...z, list: z.list ? z.list.split('').map(c => S.foes[c]) : [], on: false, done: false, queue: [], spawnT: 0 }));
   trap = S.trap ? { ...S.trap, path: Array.from({ length: S.trap.cols }, () => (Math.random() * 3) | 0), lit: [], on: false, solved: false, flash: null, t: 0 } : null;
@@ -767,7 +793,7 @@ function spawnEnemy(type, side) {
   const hp = Math.round(s.hp * D.hp * lvl);
   const x = side < 0 ? camX - 24 : camX + W + 24, d = 6 + Math.random() * (DEPTH - 12);
   enemies.push({ type, x, d, z: groundAt(x, d), gh: 0, vx: 0, vz: 0, face: -side, st: 'walk', t: 0, anim: Math.random() * 50,
-    hp, maxHp: hp, cd: 60 + Math.random() * 60, hitT: 0, armorHits: 0, swingHit: false });
+    hp, maxHp: hp, cd: 60 + Math.random() * 60, hitT: 0, armorHits: 0, swingHit: false, poise: 0, guard: 0, chain: 0, stompCD: 0 });
 }
 
 // ---------- player ----------
@@ -783,32 +809,56 @@ function startSpecial() {
   p.sp -= 100; p.st = 'spc'; p.t = 0; p.inv = Math.max(p.inv, 30); p.swing++; p.hitSet = new Set(); shake = 6; hitstop = 4;
   if (F.id === 'human') { ring(p.x, p.d, 60, '#f84'); snd(90, .3, 'sawtooth', .07, -40); areaHit(60, 22, 18, true); }
   if (F.id === 'andro') { shots.push({ own: 'p', x: p.x + p.face * 14, d: p.d, z: 16, vx: p.face * 4.2, dmg: 16, life: 70, pierce: true, hit: new Set(), col: '#7ff' }); snd(600, .3, 'sine', .07, -400); }
-  if (F.id === 'arctu') { ring(p.x, p.d, 70, '#e8f'); snd(800, .4, 'triangle', .06, 400); areaHit(70, 26, 8, false, 100);
+  if (F.id === 'arctu') { ring(p.x, p.d, 70, '#e8f'); snd(800, .4, 'triangle', .06, 400); areaHit(70, 26, 8, true);
     const h = Math.round(p.maxHp * 0.15); p.hp = Math.min(p.maxHp, p.hp + h); pop(p.x, p.d, 70, '+' + h, '#6f6'); }
   if (F.id === 'nordic') { p.vx = p.face * 9; p.dash = 14; p.inv = 30; snd(1200, .2, 'square', .05, -900); }
 }
-function areaHit(rx, rd, dmg, knock, stun = 0) {
-  for (const e of enemies) if (e.st !== 'dead' && Math.abs(e.x - player.x) < rx && Math.abs(e.d - player.d) < rd) hitEnemy(e, dmg, knock, Math.sign(e.x - player.x) || 1, stun);
+function areaHit(rx, rd, dmg, crit) {
+  for (const e of enemies) if (e.st !== 'dead' && Math.abs(e.x - player.x) < rx && Math.abs(e.d - player.d) < rd) hitEnemy(e, dmg, crit, Math.sign(e.x - player.x) || 1);
   for (const o of props) if (o.hp > 0 && Math.abs(o.x - player.x) < rx && Math.abs(o.d - player.d) < rd) hitProp(o, 99);
 }
-function hitEnemy(e, dmg, knock, dir, stun = 0, launch = false) {
+// ---- Hit reactions (Nov 29 pm rework; there is no "stun" any more) ----
+// FLINCH: a normal hit makes the foe flinch for FLINCH_T frames (it still slides with the hit). 3 flinches in a row
+//   and it shrugs off flinching for POISE_T frames, so mashing can never lock a foe in place.
+// CRIT = knockdown: every combo finisher, every special, the Blue Wave, and 1 in 8 ordinary hits (lucky crit). The foe
+//   falls over, lies on the floor for DOWN_T frames (+ getup), and its attack cooldown restarts when it stands up, so it
+//   loses about two of its own turns. Hits on a downed foe do half damage and NEVER extend the down. On getting up it has
+//   GUARD_T frames (x2 for armored foes) where it can't be flinched or knocked down again, so it always gets back into the fight.
+// Armored foes (Crusher, Space Worm Tim) never flinch; only every other crit knocks them down.
+const FLINCH_T = 10, DOWN_T = 56, GETUP_T = 16, POISE_T = 50, GUARD_T = 70, LUCKY_CRIT = 0.125;
+function hitEnemy(e, dmg, crit, dir, launch = false, noLuck = false) {
   if (e.st === 'dead' || e.st === 'getup') return false;
-  dmg = Math.max(1, Math.round(dmg * dmgMul));
-  e.hp -= dmg; e.hitT = 6; e.face = -dir; e.entered = true;
+  const S = ENEMY[e.type], downed = e.st === 'down';
+  if (!crit && !downed && !noLuck && Math.random() < LUCKY_CRIT) crit = true;
+  dmg = Math.max(1, Math.round(dmg * dmgMul * (downed ? 0.5 : 1)));
+  e.hp -= dmg; e.hitT = 6; e.entered = true; if (!downed) e.face = -dir;
   player.sp = Math.min(100, player.sp + (F.id === 'arctu' ? 5 : 7)); // GH-style: landing hits refills the special meter
   score += dmg * 2;
-  pop(e.x, e.d, e.z + 60 * ENEMY[e.type].scale, dmg, '#fff');
-  spark(e.x - dir * 4, e.d, e.z + 32, '#ffe', 5);
-  const S = ENEMY[e.type], armor = S.armor && !knock && e.hp > 0;
+  const bigHit = crit && !downed;
+  pop(e.x, e.d, e.z + 60 * S.scale, dmg, bigHit ? '#ff4' : '#fff');
+  spark(e.x - dir * 4, e.d, e.z + 32, bigHit ? '#ff4' : '#ffe', bigHit ? 9 : 5);
   if (e.hp <= 0) {
-    e.st = 'dead'; e.t = 0; e.vz = 3.5; e.vx = dir * 3; hitstop = Math.max(hitstop, 7); shake = 5; snd(140, .2, 'square', .06, -80);
+    e.st = 'dead'; e.t = 0; e.vz = 3.5; e.vx = dir * 3; e.lad = null; hitstop = Math.max(hitstop, 7); shake = 5; snd(140, .2, 'square', .06, -80);
     stats.ko++; score += S.score;
-    drops(e.x, e.d, ENEMY[e.type].pieces);
-  } else if (stun) { e.st = 'down'; e.t = 0; e.gt = 0; e.vz = 2.2; e.vx = dir * 1.2; e.downT = 40 + stun; e.dizzy = true; snd(500, .08); } // stun = knocked over + dizzy on the floor
-  else if (knock && !(S.armor && e.armorHits++ % 2 === 0)) { e.st = 'down'; e.t = 0; e.gt = 0; e.vz = launch ? 4.5 : 2.6; e.vx = dir * 2.5; e.downT = 40; e.dizzy = false; hitstop = Math.max(hitstop, 6); shake = 3; snd(180, .1, 'square', .06, -60); }
-  else if (!armor && e.st !== 'down') { e.st = 'hurt'; e.t = 14; e.vx = dir * 1.8; hitstop = Math.max(hitstop, 3); snd(220, .05); }
-  else { hitstop = Math.max(hitstop, 3); snd(160, .04); }
+    drops(e.x, e.d, S.pieces);
+    return true;
+  }
+  if (downed) { snd(160, .04); return true; } // chip damage only: no re-launch, no extra down time
+  if (e.st === 'climb') { knockDown(e, dir, false, 40); pop(e.x, e.d, e.z + 40, 'FELL!', '#fd4'); return true; } // knocked off a ladder
+  if (crit && !(e.guard > 0) && !(S.armor && e.armorHits++ % 2 === 0)) {
+    knockDown(e, dir, launch, DOWN_T); pop(e.x, e.d, e.z + 74 * S.scale, 'CRIT!', '#ff4');
+    hitstop = Math.max(hitstop, 6); shake = 3; snd(180, .1, 'square', .06, -60); snd(900, .06, 'square', .04, -500);
+  } else if (!S.armor && !(e.poise > 0) && !(e.guard > 0)) {
+    e.chain = (e.chain || 0) + 1; e.chainT = 45;
+    if (e.chain >= 3) { e.poise = POISE_T; e.chain = 0; } // shrugs off the next hits for a bit
+    e.st = 'hurt'; e.t = 0; e.ht = FLINCH_T; e.vx = dir * 1.8; hitstop = Math.max(hitstop, 3); snd(220, .05);
+  } else { e.vx = (e.vx || 0) * 0.5 + dir * (S.armor ? 0.3 : 0.8); hitstop = Math.max(hitstop, 1); snd(160, .04); } // armored / poised: takes damage, keeps going
   return true;
+}
+function knockDown(e, dir, launch, t) {
+  const S = ENEMY[e.type];
+  e.st = 'down'; e.t = 0; e.gt = 0; e.vz = launch ? 4.5 : 2.6; e.vx = dir * 2.5; e.downT = t; e.dizzy = true; e.lad = null; e.chain = 0;
+  e.cd = Math.max(e.cd || 0, S.cd * D.cd * 0.8); // cooldown restarts: it has to wait a whole turn again after standing up
 }
 function hitProp(o, dmg) {
   o.hp -= dmg; o.flash = 6; snd(200, .05, 'triangle');
@@ -819,6 +869,7 @@ function hurtPlayer(dmg, dir, heavy) {
   dmg = Math.max(1, Math.round(dmg * D.dmg)); p.hp -= dmg; pop(p.x, p.d, p.z + 70, '-' + dmg, '#f66'); spark(p.x, p.d, p.z + 24, '#f88', 6);
   hitstop = Math.max(hitstop, 5); shake = heavy ? 6 : 3; snd(120, .12, 'sawtooth', .07);
   if (p.hp <= 0) { p.hp = 0; p.st = 'ko'; p.t = 0; p.vz = 3.5; p.vx = dir * 2; deadTimer = 120; banner = { txt: 'K.O.', t: 120, col: '#f44' }; return; }
+  if (p.st === 'climb') { p.lad = null; p.st = 'down'; p.t = 0; p.vz = 1; p.vx = dir * 1.2; pop(p.x, p.d, p.z + 56, 'FELL!', '#fd4'); p.inv = 40; return; } // knocked off the ladder
   if (heavy) { p.st = 'down'; p.t = 0; p.vz = 3; p.vx = dir * 2.5; } else { p.st = 'hurt'; p.t = 6; p.vx = dir * 1.8; } // ~8-frame stagger
   p.inv = 40;
 }
@@ -839,12 +890,57 @@ function gravity(e, g) { // returns landing speed (<=0) on the frame it lands, e
 }
 const airborne = e => e.z > groundAt(e.x, e.d) + 0.5 || e.vz > 0;
 
+// ---------- ladders: a box with `ladder: x` has a climbable ladder on its front face at that x ----------
+// Rules: stand at the foot and HOLD UP to climb (slow, 0.75 px/frame). Let go of UP and you hang there. DOWN climbs down.
+// Pressing LEFT/RIGHT or JUMP while climbing = you let go and fall. Getting hit while climbing knocks you off.
+// At the top you step onto the platform; from there, walk or jump off. On the top, hold DOWN at the ladder to climb down.
+const CLIMB_UP = 0.75, CLIMB_DN = 1.2;
+const ladderBoxes = () => boxes.filter(b => b.ladder != null);
+function ladderAtFoot(p) { return ladderBoxes().find(b => Math.abs(p.x - b.ladder) < 7 && p.d >= b.d1 - 1 && p.d <= b.d1 + 8 && p.z < b.h - 8); }
+function ladderAtTop(p) { return ladderBoxes().find(b => Math.abs(p.x - b.ladder) < 7 && p.d >= b.d1 - 6 && p.d <= b.d1 && Math.abs(p.z - b.h) < 1); }
+function ladderTopUnder(p) { return ladderBoxes().find(b => p.x >= b.x0 && p.x <= b.x1 && p.d >= b.d0 && p.d <= b.d1 && Math.abs(p.z - b.h) < 1); }
+function updateClimb(p, mx) {
+  const L = p.lad;
+  if (pressed('jmp') || mx) { // let go: slip off backwards and fall
+    p.st = 'air'; p.vz = 0.6; p.d = L.d1 + 3; p.lad = null; p.slipT = 10; p.slipX = mx || -p.face; snd(300, .1, 'square', .04, -200);
+    if (p.z > 12) pop(p.x, p.d, p.z + 56, 'SLIP!', '#fd4');
+    return;
+  }
+  if (cur.u) { p.z += CLIMB_UP; if ((p.anim++ & 15) === 0) snd(900, .02, 'square', .02); }
+  else if (cur.dn) p.z -= CLIMB_DN;
+  p.vz = 0; p.x = L.ladder; p.d = L.d1 + 1.5;
+  if (p.z <= groundAt(p.x, p.d)) { p.z = groundAt(p.x, p.d); p.st = 'idle'; p.lad = null; }
+  else if (p.z >= L.h) { p.z = L.h; p.d = L.d1 - 4; p.st = 'idle'; p.lad = null; snd(660, .06, 'square', .04, 200); }
+}
+function checkStomp(p, pz) { // land on top of a foe's head while falling = STOMP + small hop off
+  if (!(p.vz < 0 || p.z < pz)) return;
+  for (const e of enemies) {
+    if (e.st === 'dead' || e.st === 'down' || e.st === 'getup' || e.stompCD > 0) continue;
+    const S = ENEMY[e.type], head = e.z + 26 * S.scale;
+    if (pz >= head && p.z <= head + 0.01 && Math.abs(p.x - e.x) < 7 * S.scale + 3 && Math.abs(p.d - e.d) < 6 && head > groundAt(p.x, p.d) + 4) {
+      const boss = S.ai === 'tim';
+      e.stompCD = boss ? 120 : 30;
+      hitEnemy(e, boss ? 5 : 9, false, Math.sign(e.x - p.x) || p.face, false, true);
+      if (!boss && e.st === 'hurt') e.ht = FLINCH_T + 6; // squashed
+      pop(e.x, e.d, e.z + 70 * S.scale, 'STOMP!', '#7ff'); snd(160, .08, 'square', .05, 400); spark(p.x, p.d, head, '#7ff', 6);
+      p.z = head; p.vz = 3.1; p.st = 'air'; p.slipT = 12; p.slipX = Math.sign(p.x - e.x) || -p.face; stats.stomps = (stats.stomps || 0) + 1;
+      return;
+    }
+  }
+}
 function updatePlayer() {
   const p = player; p.anim++; p.t++; if (p.inv > 0) p.inv--; if (p.comboT > 0) p.comboT--;
   const mx = (cur.r ? 1 : 0) - (cur.l ? 1 : 0), md = (cur.dn ? 1 : 0) - (cur.u ? 1 : 0);
   const free = p.st === 'idle' || p.st === 'walk';
   if (p.st === 'ko') { physics(p, F.grav); return; }
   if (p.st === 'down') { physics(p, F.grav); if (!airborne(p) && p.t > 40) { p.st = 'idle'; p.inv = 50; } return; }
+  if (p.st === 'climb') { updateClimb(p, mx); clampPlayer(); return; }
+  if ((p.st === 'idle' || p.st === 'walk') && !airborne(p)) {
+    const foot = cur.u && ladderAtFoot(p), top = cur.dn && ladderAtTop(p);
+    if (foot || top) { p.lad = foot || top; p.st = 'climb'; p.x = p.lad.ladder; p.d = p.lad.d1 + 1.5; p.combo = 0; return; }
+  }
+  { const perch = ladderTopUnder(p); p.upT = perch && !airborne(p) ? (p.upT || 0) + 1 : 0; }
+  if (p.slipT > 0) { p.slipT--; if (airborne(p)) moveBy(p, p.slipX * 1.3, 0); }
   if (p.st === 'hurt') { moveBy(p, p.vx, 0); p.vx *= 0.85; gravity(p, F.grav); if (p.t >= 14) p.st = airborne(p) ? 'air' : 'idle'; clampPlayer(); return; }
   if (free || p.st === 'air' || p.st === 'airatk') {
     const sp = F.spd * (airborne(p) ? 0.9 : 1);
@@ -861,14 +957,15 @@ function updatePlayer() {
     if (p.t >= act0 && p.t <= act1) swingHit(m.reach, m.dmg, !!m.fin, !!m.launch);
     if (p.t >= m.dur) { if (p.buf && p.combo < F.combo.length - 1) startAttack(); else { p.st = 'idle'; p.comboT = 14; if (m.fin) p.comboT = 0; } }
   }
-  if (p.st === 'airatk' && p.t > 3 && p.t < 16) swingHit(22, 8, true, false); // air kick
+  if (p.st === 'airatk' && p.t > 3 && p.t < 16) swingHit(22, 8, false, false); // air kick (normal hit; lucky crit possible)
   if (p.st === 'spc') {
     if (p.dash > 0) { p.dash--; moveBy(p, p.vx, 0); for (const e of enemies) if (!p.hitSet.has(e) && e.st !== 'dead' && Math.abs(e.x - p.x) < 16 && Math.abs(e.d - p.d) < 14) { p.hitSet.add(e); hitEnemy(e, 18, true, p.face); }
       fx.push({ k: 'ghost', x: p.x, d: p.d, z: p.z, face: p.face, t: 12 }); }
     if (p.t > 22) { p.st = 'idle'; p.vx = 0; p.dash = 0; }
   }
-  const landed = gravity(p, F.grav);
-  if (landed !== false && (p.st === 'air' || p.st === 'airatk')) p.st = 'idle';
+  const pz = p.z, landed = gravity(p, F.grav);
+  if (p.st === 'air' || p.st === 'airatk') checkStomp(p, pz);
+  if (landed !== false && (p.st === 'air' || p.st === 'airatk') && !(p.vz > 0)) p.st = 'idle';
   if (free && p.st !== 'air' && p.z > p.gh + 0.5) p.st = 'air'; // stepped off a box: fall
   clampPlayer();
   updateTrap();
@@ -883,7 +980,7 @@ function swingHit(reach, dmg, fin, launch) {
   for (const e of enemies) {
     if (p.hitSet.has(e) || e.st === 'dead') continue;
     const dx = (e.x - p.x) * p.face;
-    if (dx > -6 && dx < reach * ACTOR + 6 * ENEMY[e.type].scale && Math.abs(e.d - p.d) < 11 && Math.abs(e.z - p.z) < 30) { p.hitSet.add(e); hitEnemy(e, dmg, fin, p.face, 0, launch); }
+    if (dx > -6 && dx < reach * ACTOR + 6 * ENEMY[e.type].scale && Math.abs(e.d - p.d) < 11 && Math.abs(e.z - p.z) < 30) { p.hitSet.add(e); hitEnemy(e, dmg, fin, p.face, launch); }
   }
   for (const o of props) { if (o.hp <= 0 || p.hitSet.has(o)) continue; const dx = (o.x - p.x) * p.face; if (dx > -4 && dx < reach * ACTOR + 8 && Math.abs(o.d - p.d) < 12 && p.z < 20) { p.hitSet.add(o); hitProp(o, 5); } }
 }
@@ -895,23 +992,39 @@ function physics(e, g = 0.25) {
 
 // ---------- enemies ----------
 function attackersNow() { return enemies.filter(e => e.st === 'wind' || e.st === 'eatk').length; }
-function updateEnemy(e) { updateEnemyInner(e); if (e.st !== 'dead') { if (e.x > camX + 12 && e.x < camX + W - 12) e.entered = true; if (e.entered && !blockedAt(clamp(e.x, camX + 10, camX + W - 10), e.d, e.z)) e.x = clamp(e.x, camX + 10, camX + W - 10); } }
+function updateEnemy(e) {
+  updateEnemyInner(e);
+  if (e.st !== 'dead') {
+    // safety net: no foe may sit in a reaction / attack state for more than ~5 s, ever
+    if (e.st === e.prevSt) e.stT = (e.stT || 0) + 1; else { e.stT = 0; e.prevSt = e.st; }
+    if (e.stT > 300 && e.st !== 'walk' && e.st !== 'idle') { e.st = 'walk'; e.t = 0; e.vz = 0; e.vx = 0; e.z = groundAt(e.x, e.d); e.lad = null; e.dizzy = false; e.poise = POISE_T; e.guard = GUARD_T; }
+    if (e.x > camX + 12 && e.x < camX + W - 12) e.entered = true;
+    if (e.entered && !blockedAt(clamp(e.x, camX + 10, camX + W - 10), e.d, e.z)) e.x = clamp(e.x, camX + 10, camX + W - 10);
+  }
+}
 function updateEnemyInner(e) {
   const s = ENEMY[e.type], p = player; e.anim++; e.t++; if (e.hitT > 0) e.hitT--;
+  if (e.poise > 0) e.poise--; if (e.guard > 0) e.guard--; if (e.chainT > 0 && --e.chainT <= 0) e.chain = 0; if (e.stompCD > 0) e.stompCD--;
   if (e.st === 'dead') { physics(e); if (e.t > 50) e.gone = true; return; }
-  if (e.st === 'down') { // knocked over -> lie on the floor (dizzy if stunned) -> get up
+  if (e.st === 'down') { // knocked over -> lie on the floor (dizzy stars) -> get up. Hits while down never reset this.
     physics(e); e.gt = airborne(e) ? 0 : (e.gt || 0) + 1;
-    if (e.gt > (e.downT || 40)) { e.st = 'getup'; e.t = 0; e.dizzy = false; } return;
+    if (e.gt > (e.downT || DOWN_T) || e.t > 200) { e.st = 'getup'; e.t = 0; e.dizzy = false; } return;
   }
-  if (e.st === 'getup') { gravity(e, 0.25); if (e.t > 16) { e.st = 'walk'; e.t = 0; } return; }
-  if (e.st === 'hurt') { moveBy(e, e.vx, 0); e.vx *= 0.85; gravity(e, 0.25); if (--e.t <= 0) { e.st = 'walk'; e.t = 0; } return; }
-  if (!(s.ai === 'loam' && e.st === 'eatk' && e.move === 'flop')) gravity(e, 0.25); else gravity(e, 0.22);
+  if (e.st === 'getup') { gravity(e, 0.25); if (e.t > GETUP_T) { e.st = 'walk'; e.t = 0; e.poise = POISE_T; e.guard = s.armor ? GUARD_T * 2 : GUARD_T; } return; }
+  if (e.st === 'hurt') { moveBy(e, e.vx, 0); e.vx *= 0.85; gravity(e, 0.25); if (e.t >= (e.ht || FLINCH_T)) { e.st = 'walk'; e.t = 0; } return; } // (the old code did t++ then --t here, so a flinch never ended: the freeze)
+  if (e.st === 'climb') { // slow ladder climb; a hit knocks it off (see hitEnemy)
+    const L = e.lad; if (!L) { e.st = 'walk'; return; }
+    e.z += 0.5; e.vz = 0; e.face = 1;
+    if (e.z >= L.h) { e.z = L.h; e.d = L.d1 - 4; e.st = 'walk'; e.t = 0; e.lad = null; }
+    return;
+  }
+  if (!(s.ai === 'tim' && e.st === 'eatk' && e.move === 'flop')) gravity(e, 0.25); else gravity(e, 0.22);
   if (e.cd > 0) e.cd--;
-  if (s.ai === 'loam') return updateLoam(e, s, p);
+  if (s.ai === 'tim') return updateTim(e, s, p);
   const dx = p.x - e.x, dd = p.d - e.d, dz = p.z - e.z;
   if (e.st === 'wind') {
     if (e.t >= s.wind) {
-      if (s.ai === 'ranged') { shots.push({ own: 'e', x: e.x + e.face * 10, d: e.d, z: e.z + 22, vx: e.face * 2.3, dmg: s.dmg, life: 140, hit: new Set(), col: '#9f4' }); snd(300, .1, 'square', .04, -150); e.st = 'rec'; e.t = 0; }
+      if (s.ai === 'ranged') { shots.push({ own: 'e', x: e.x + e.face * 10, d: e.d, z: e.z + 22, vx: e.face * 2.3, vz: clamp((p.z + 16 - (e.z + 22)) / Math.max(20, Math.abs(dx) / 2.3), 0, 1.5), dmg: s.dmg, life: 140, hit: new Set(), col: '#9f4' }); snd(300, .1, 'square', .04, -150); e.st = 'rec'; e.t = 0; }
       else { e.st = 'eatk'; e.t = 0; snd(s.ai === 'boss' ? 80 : 180, .08, 'sawtooth', .04); }
     }
     return;
@@ -932,14 +1045,23 @@ function updateEnemyInner(e) {
   let tx, td = p.d;
   if (s.ai === 'ranged') { tx = p.x - Math.sign(dx || 1) * (110 + wob * 12); td = p.d + wob * 3; }
   else { const slotOK = attackersNow() < D.maxAtk; tx = p.x - Math.sign(dx || 1) * (slotOK && e.cd <= 0 ? s.reach * s.scale * ACTOR - 4 : 60 + (idx % 3) * 10 + wob * 10); td = slotOK && e.cd <= 0 ? p.d : p.d + ((idx % 2) ? 14 : -14) + wob * 6; }
-  tx = clamp(tx, camX + 20, camX + W - 20);
+  if (e.detT > 0) { e.detT--; td = e.detD; } // walking around a box it bumped into
+  const perch = p.lad ? null : ladderTopUnder(p);
+  if (perch && s.hop && p.upT > 90 && !enemies.some(o => o !== e && (o.st === 'climb' || o.goLad))) e.goLad = perch;
+  if (e.goLad && (!perch || perch !== e.goLad)) e.goLad = null;
+  if (e.goLad) { const L = e.goLad; tx = L.ladder; td = L.d1 + 2;
+    if (Math.abs(e.x - tx) < 3 && Math.abs(e.d - td) < 3 && !airborne(e)) { e.st = 'climb'; e.lad = L; e.goLad = null; e.x = L.ladder; e.d = L.d1 + 1.5; e.t = 0; return; } }
+  { const c = clamp(tx, camX + 20, camX + W - 20); if (c !== tx) td += Math.sin(frame * 0.05 + idx * 2.3) * 16; tx = c; } td = clamp(td, 3, DEPTH - 3); // pinned at the screen edge: strafe in depth instead of standing still
   const spd = s.spd * D.spd;
   const mx = tx - e.x, md = td - e.d; let moving = false, hitBox = false;
   const ddx = Math.abs(mx) > 3 ? Math.sign(mx) * spd : 0, ddd = Math.abs(md) > 2 ? Math.sign(md) * spd * 0.6 : 0;
-  if (ddx || ddd) { hitBox = moveBy(e, ddx, ddd); moving = true; }
+  if (ddx || ddd) { const ox = e.x, od = e.d; hitBox = moveBy(e, ddx, ddd); moving = Math.abs(e.x - ox) + Math.abs(e.d - od) > 0.05; } // no walking in place
+  const wall = hitBox ? boxes.find(b => e.x + ddx >= b.x0 - 1 && e.x + ddx <= b.x1 + 1 && e.d + ddd >= b.d0 - 1 && e.d + ddd <= b.d1 + 1 && b.h > e.z + 4) : null;
+  if (wall && (!s.hop || wall.h - e.z > 34) && !(e.detT > 0)) { const b = wall;
+    if (b) { const up = b.d0 - 4, dn = b.d1 + 4; e.detD = up < 0 ? dn : dn > DEPTH ? up : (Math.abs(e.d - up) < Math.abs(e.d - dn) ? up : dn); e.detT = 50; } }
   const grounded = !airborne(e);
   // sensible hoppers jump onto boxes when blocked, or when you're standing on one right above them
-  if (s.hop && grounded && (hitBox || (dz > 10 && Math.abs(dx) < 40 && Math.abs(dd) < 10))) { e.vz = 4.3; }
+  if (s.hop && grounded && !e.goLad && !(e.detT > 0) && ((wall && wall.h - e.z <= 34) || (!airborne(p) && dz > 10 && dz < 34 && Math.abs(dx) < 40 && Math.abs(dd) < 10))) { e.vz = 4.3; }
   e.st = moving ? 'walk' : 'idle';
   if (e.cd <= 0 && attackersNow() < D.maxAtk && grounded) {
     if (s.ai === 'ranged' && Math.abs(dd) < 6 && Math.abs(dx) > 50 && Math.abs(dx) < 180) { e.st = 'wind'; e.t = 0; }
@@ -962,7 +1084,7 @@ function updateStage() {
       const list = z.list.slice(); for (let i = 0; i < D.extra; i++) list.push(S.foes.m);
       z.queue = list.map((t, i) => ({ t, side: i % 2 ? -1 : 1, at: i * 35 })); z.spawnT = 0;
       banner = { txt: 'WAVE ' + (zoneI + 1) + '/' + zones.length, t: 70, col: '#fff' };
-      if (z.boss) banner = { txt: 'BOSS: CAPTAIN LOAM', t: 120, col: '#fd4' };
+      if (z.boss) banner = { txt: 'BOSS: SPACE WORM TIM', t: 120, col: '#fd4' };
     }
   }
   if (z && z.on && !z.done) {
@@ -1009,17 +1131,17 @@ function panelCell(c) { // which lane is lit on the panel for column c right now
   const T = trap.t % 210; if (T < 125) return Math.floor(T / 25) === c ? trap.path[c] : -1; if (T < 190) return trap.path[c]; return -1;
 }
 
-// ---------- CAPTAIN LOAM (station end boss, original): a worm in a bubble helmet driving a mustard janitor mech.
+// ---------- SPACE WORM TIM (station end boss, original): a worm in a bubble helmet driving a mustard janitor mech.
 // Moves: FOAM HOSE (3 foam globs fanned across the lanes), MOP CHARGE (telegraphed dash across the room), BELLY FLOP (big jump that lands on you + shockwave).
-const LOAM_LINES = ['NOBODY WORMS MY DECK!', 'MOP TIME!', 'YOU TRACKED MUD IN HERE!', 'SPLISH SPLASH!', 'CLEAN-UP ON AISLE YOU!', 'I JUST WAXED THIS FLOOR!'];
-function updateLoam(e, s, p) {
+const TIM_LINES = ['NOBODY WORMS MY DECK!', 'TIM CLEANS UP!', 'MOP TIME!', 'YOU TRACKED MUD IN HERE!', 'SPLISH SPLASH!', 'CLEAN-UP ON AISLE YOU!', 'I JUST WAXED THIS FLOOR!'];
+function updateTim(e, s, p) {
   const dx = p.x - e.x, dd = p.d - e.d;
   if (e.sayT > 0) e.sayT--;
   if (!e.intro) { e.intro = true; e.say = 'NOBODY WORMS MY DECK!'; e.sayT = 120; e.cd = 90; }
   if (e.st === 'wind') {
-    if (e.move === 'flop' && e.t === 18) { e.vz = 6.2; e.st = 'eatk'; e.t = 0; snd(200, .3, 'square', .05, 400); }
-    else if (e.t >= (e.move === 'charge' ? 40 : 30) && e.move !== 'flop') { e.st = 'eatk'; e.t = 0;
-      if (e.move === 'hose') { for (const o of [-14, 0, 14]) shots.push({ own: 'e', x: e.x + e.face * 26, d: clamp(e.d + o, 0, DEPTH), z: e.z + 30, vx: e.face * 2.6, dmg: Math.round(s.dmg * 0.6), life: 150, hit: new Set(), col: '#eff', foam: true }); snd(700, .25, 'triangle', .06, -400); }
+    if (e.move === 'flop' && e.t === 28) { e.vz = 6.2; e.st = 'eatk'; e.t = 0; snd(200, .3, 'square', .05, 400); }
+    else if (e.t >= (e.move === 'charge' ? 52 : 38) && e.move !== 'flop') { e.st = 'eatk'; e.t = 0;
+      if (e.move === 'hose') { for (const o of [-14, 0, 14]) shots.push({ own: 'e', x: e.x + e.face * 26, d: clamp(e.d + o, 0, DEPTH), z: e.z + 30, vx: e.face * 2.6, dmg: Math.round(s.dmg * 0.5), life: 150, hit: new Set(), col: '#eff', foam: true }); snd(700, .25, 'triangle', .06, -400); }
       if (e.move === 'charge') { e.vx = e.face * 4.6; snd(90, .4, 'sawtooth', .06, 60); } }
     return;
   }
@@ -1033,8 +1155,8 @@ function updateLoam(e, s, p) {
     }
     if (e.move === 'flop') { // airborne: drift toward where you are, then slam
       if (airborne(e)) { moveBy(e, clamp(p.x - e.x, -2.2, 2.2), clamp(p.d - e.d, -1.2, 1.2)); }
-      else if (e.t > 4) { shake = 9; ring(e.x, e.d, 56, '#fd4'); snd(60, .4, 'square', .08, -20);
-        if (Math.abs(p.x - e.x) < 46 && Math.abs(p.d - e.d) < 18 && !airborne(p)) hurtPlayer(s.dmg, Math.sign(p.x - e.x) || 1, true);
+      else if (e.t > 4) { shake = 9; ring(e.x, e.d, 48, '#fd4'); snd(60, .4, 'square', .08, -20);
+        if (Math.abs(p.x - e.x) < 40 && Math.abs(p.d - e.d) < 16 && !airborne(p)) hurtPlayer(s.dmg, Math.sign(p.x - e.x) || 1, true);
         e.st = 'rec'; e.t = 0; }
       return;
     }
@@ -1049,7 +1171,7 @@ function updateLoam(e, s, p) {
   if (e.cd <= 0 && !airborne(e)) {
     const r = Math.random(); e.move = Math.abs(dx) > 110 ? (r < 0.5 ? 'charge' : 'hose') : (r < 0.45 ? 'flop' : r < 0.75 ? 'hose' : 'charge');
     if (e.move === 'charge') e.d += clamp(dd, -4, 4);
-    e.st = 'wind'; e.t = 0; e.say = LOAM_LINES[(Math.random() * LOAM_LINES.length) | 0]; e.sayT = 70;
+    e.st = 'wind'; e.t = 0; e.say = TIM_LINES[(Math.random() * TIM_LINES.length) | 0]; e.sayT = 70;
   }
 }
 
@@ -1075,7 +1197,7 @@ function levelUp() {
 }
 function updateShots() {
   for (const s of shots) {
-    s.x += s.vx; s.life--;
+    s.x += s.vx; if (s.vz) s.z += s.vz; s.life--;
     if (s.own === 'p') { for (const e of enemies) if (!s.hit.has(e) && e.st !== 'dead' && Math.abs(e.x - s.x) < 12 && Math.abs(e.d - s.d) < 12 && Math.abs(e.z + 16 - s.z) < 24) { s.hit.add(e); hitEnemy(e, s.dmg, true, Math.sign(s.vx)); if (!s.pierce) s.life = 0; }
       for (const o of props) if (o.hp > 0 && Math.abs(o.x - s.x) < 10 && Math.abs(o.d - s.d) < 12) hitProp(o, 99); }
     else if (Math.abs(player.x - s.x) < 8 && Math.abs(player.d - s.d) < 8 && Math.abs(player.z + 16 - s.z) < 16 && player.inv <= 0) { hurtPlayer(s.dmg, Math.sign(s.vx), false); s.life = 0; spark(s.x, s.d, s.z, '#9f4', 6); }
@@ -1198,6 +1320,7 @@ function render() {
   for (const b of boxes) list.push([b.d0 - 0.5, () => drawBox(b, cx)]);
   for (const o of props) list.push([o.d, () => { shadow(o.x - cx, GROUND + o.d, 22); drawProp(o, o.x - cx, GROUND + o.d); }]);
   for (const it of items) list.push([it.d, () => { shadow(it.x - cx, GROUND + it.d - groundAt(it.x, it.d), 8); drawItem(it, it.x - cx, sy(it)); }]);
+  for (const e of enemies) if (ENEMY[e.type].ai === 'tim' && e.move === 'flop' && (e.st === 'eatk' || (e.st === 'wind' && e.t > 8)) && e.st !== 'dead') list.push([-1, () => { const gx = Math.round(e.x - cx), gy = GROUND + e.d; ctx.fillStyle = (frame >> 2) % 2 ? 'rgba(255,60,60,.55)' : 'rgba(255,200,60,.4)'; ctx.fillRect(gx - 40, gy - 3, 80, 6); ctx.fillRect(gx - 30, gy - 5, 60, 10); }]);
   for (const e of enemies) list.push([e.d, () => { shadow(e.x - cx, GROUND + e.d - groundAt(e.x, e.d), 22 * ENEMY[e.type].scale); const fl = e.hitT > 3 || (e.st === 'wind' && (e.t >> 2) % 2 && ENEMY[e.type].ai !== 'melee' && ENEMY[e.type].ai !== 'ranged');
     const a = e.st === 'dead' ? ((e.t >> 2) % 2 ? 0.3 : 1) : 1; drawEnemy(e, Math.round(e.x - cx), Math.round(sy(e)), e.face, fl, a);
     if (e.st === 'down' && e.dizzy && !airborne(e)) for (let i = 0; i < 3; i++) { const a = frame * 0.15 + i * 2.1; text('*', e.x - cx + Math.cos(a) * 12, sy(e) - 22 + Math.sin(a) * 3, 1, '#ff4', 'center', null); } // dizzy stars over the laid-out body
@@ -1220,7 +1343,7 @@ function render() {
     if (f.k === 'r') { ctx.strokeStyle = f.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(x, GROUND + f.d - 10, f.r, f.r * 0.35, 0, 0, 7); ctx.stroke(); }
   }
   drawHUD();
-  const boss = enemies.find(e => ENEMY[e.type].ai === 'loam' && e.st !== 'dead');
+  const boss = enemies.find(e => ENEMY[e.type].ai === 'tim' && e.st !== 'dead');
   if (boss) { text(ENEMY[boss.type].name, W / 2, 30, 1, '#fd4', 'center'); bar(W / 2 - 80, 37, 160, 4, boss.hp / boss.maxHp, '#f84'); }
   if (scene === 'pause') { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, W, H); text('PAUSED', W / 2, 60, 3, '#fff', 'center');
     ['RESUME', 'RESTART STAGE', 'CHARACTER SELECT'].forEach((s, i) => text((pauseIdx === i ? '> ' : '  ') + s, W / 2, 90 + i * 22, 1, pauseIdx === i ? '#ff4' : '#ccc', 'center')); }
@@ -1293,7 +1416,7 @@ function loop(now) {
   render(); requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.__pieces = { get cam() { return camX; }, showcase(g, scale) { const keep = ctx; ctx = g; g.imageSmoothingEnabled = false; g.fillStyle = '#2a1a44'; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+window.__pieces = { get cam() { return camX; }, get ladders() { return ladderBoxes(); }, get stats() { return stats; }, hit(i, crit) { const e = enemies[i]; return e && hitEnemy(e, 1, !!crit, 1, false, true); }, showcase(g, scale) { const keep = ctx; ctx = g; g.imageSmoothingEnabled = false; g.fillStyle = '#2a1a44'; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
     const poses = [['IDLE', { st: 'idle', anim: 0, z: 0 }], ['WALK', { st: 'walk', anim: 5, z: 0 }], ['ATTACK', { st: 'atk', anim: 0, z: 0, combo: 2 }], ['JUMP', { st: 'air', anim: 0, z: 2 }], ['HURT', { st: 'hurt', anim: 0, z: 0 }], ['SPECIAL', { st: 'spc', anim: 0, z: 0 }]];
     poses.forEach(([n, e], i) => { g.save(); g.translate(110 + i * 210, g.canvas.height - 30); g.scale(scale, scale); drawFighter('nordic', e, 0, 0, 1, false); g.restore(); });
     ctx = keep; }, get scene() { return scene; }, set scene(v) { scene = v; }, get player() { return player; }, get enemies() { return enemies; }, start(f = 0, d = 1, stage) { selIdx = f; diffIdx = d; D = DIFF[DIFFS[d]]; F = FIGHTERS[f]; newGame(); if (stage) { stageId = stage; resetStage(); } scene = 'play'; }, get trap() { return trap; }, get boxes() { return boxes; }, get stage() { return stageId; }, get zoneI() { return zoneI; }, get creepy() { return creepyNow; }, get music() { return Music.curName; }, groundAt: (x, d) => groundAt(x, d), tp(x, d) { player.x = x; player.d = d; camX = Math.max(0, x - 160); }, zoneSkip(i) { for (let k = 0; k < i; k++) { zones[k].on = zones[k].done = true; } zoneI = i; if (trap && i > 2) trap.solved = true; enemies = []; camX = zones[i] ? zones[i].cam - 10 : camX; player.x = (zones[i] ? zones[i].cam : camX) + 175; player.z = groundAt(player.x, player.d); }, setCam(x) { camX = x; } };
