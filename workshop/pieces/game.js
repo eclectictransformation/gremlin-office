@@ -2,7 +2,7 @@
 'use strict';
 const W = 400, H = 224, GROUND = 150, DEPTH = 62, ACTOR = 1.5; // ACTOR = sprite scale (Saturn-ish ~65px fighters)
 const cv = document.getElementById('game');
-const ctx = cv.getContext('2d');
+let ctx = cv.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
 // ---------- tiny 3x5 pixel font (original) ----------
@@ -40,17 +40,135 @@ function text(str, x, y, s = 1, col = '#fff', align = 'left', shadow = '#000') {
 }
 function ctxSwap(g, fn) { const keep = X; X = g; try { fn(); } finally { X = keep; } }
 
-// ---------- audio (original blips) ----------
-let ac = null, muted = false;
+// ---------- audio: SFX + music (all original, synthesized live with WebAudio) ----------
+let ac = null, muted = false, sfxBus = null, musicBus = null, noiseBuf = null;
+const MUSIC_VOL = 0.3; // music bus level; SFX bus is 1.3 so hits stay on top
+function audioInit() { // only ever called from a user gesture (iOS rule)
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    sfxBus = ac.createGain(); sfxBus.gain.value = 1.3; sfxBus.connect(ac.destination);
+    musicBus = ac.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(ac.destination); // music sits under SFX
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ac.state === 'suspended' && !document.hidden) ac.resume();
+  if (!Music.playing && !muted) Music.play(Music.wanted);
+}
 function snd(f = 440, d = 0.06, type = 'square', v = 0.05, slide = 0) {
-  if (muted) return; try {
-    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (muted || !ac || !f) return; try {
     const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f;
     if (slide) o.frequency.linearRampToValueAtTime(f + slide, ac.currentTime + d);
     g.gain.value = v; g.gain.linearRampToValueAtTime(0, ac.currentTime + d);
-    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    o.connect(g); g.connect(sfxBus); o.start(); o.stop(ac.currentTime + d);
   } catch (e) {}
 }
+function setMuted(m) { muted = m; if (ac) { musicBus.gain.setTargetAtTime(m ? 0 : MUSIC_VOL, ac.currentTime, 0.05); if (!m && !Music.playing) Music.play(Music.wanted); } const b = document.getElementById('bM'); if (b) b.textContent = m ? 'SOUND OFF' : 'SOUND ON'; }
+
+// ---- music tracks are pure data; a later stage just adds a TRACKS entry and calls Music.play('name') ----
+const mtof = n => 440 * Math.pow(2, (n - 69) / 12);
+const TRACKS = {
+  // Stage 1 "Last Block on Main St." — D minor, 90s brawler drive + spacey pad/arp with echo
+  downtown: {
+    bpm: 122,
+    chords: [[38,[62,65,69]],[34,[58,62,65]],[36,[60,64,67]],[33,[57,60,64]], [38,[62,65,69]],[34,[58,62,65]],[36,[60,64,67]],[33,[57,61,64]]],
+    // lead: per bar, [step, midi, lengthInSteps]
+    lead: [
+      [[0,74,4],[4,77,2],[6,81,2],[8,79,4],[12,77,2],[14,76,2]],
+      [[0,74,6],[6,72,2],[8,74,8]],
+      [[0,76,4],[4,79,2],[6,84,2],[8,81,4],[12,79,4]],
+      [[0,81,8],[8,76,4],[12,77,2],[14,79,2]],
+      [[0,81,2],[2,86,6],[8,84,2],[10,81,6]],
+      [[0,77,4],[4,81,4],[8,82,8]],
+      [[0,79,4],[4,76,4],[8,84,4],[12,86,4]],
+      [[0,85,8],[8,81,8]],
+    ],
+    drums: { kick: 'x.....x.x.....x.', snare: '....x.......x..x', hat: 'x.x.x.x.x.x.x.x.', open: '..............x.' },
+    leadVoice: { type: 'fm', ratio: 2, index: 1.6, vol: 0.05, echo: 0.35 },
+    arp: { vol: 0.016, oct: 12 }, pad: { vol: 0.018, cutoff: 1400 }, bass: { vol: 0.07 },
+  },
+  // underground: { ... }  <- future reptile-tunnel stage drops in here
+};
+const Music = {
+  wanted: 'downtown', playing: false, track: null, step: 0, nextT: 0, timer: null, delay: null,
+  play(name) {
+    if (!ac || muted) { this.wanted = name; return; }
+    this.stop(); this.wanted = name; this.track = TRACKS[name]; if (!this.track) return;
+    if (!this.delay) { // spacey echo send
+      this.delay = ac.createDelay(1); const fb = ac.createGain(), lp = ac.createBiquadFilter(), wet = ac.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 2200; fb.gain.value = 0.38; wet.gain.value = 0.6;
+      this.delay.connect(lp); lp.connect(fb); fb.connect(this.delay); lp.connect(wet); wet.connect(musicBus);
+    }
+    this.delay.delayTime.value = (60 / this.track.bpm) * 0.75; // dotted-8th echo
+    this.step = 0; this.nextT = ac.currentTime + 0.08; this.playing = true;
+    this.timer = setInterval(() => this.tick(), 25); // lookahead scheduler: light on phones
+  },
+  stop() { if (this.timer) clearInterval(this.timer); this.timer = null; this.playing = false; },
+  tick() {
+    if (!ac || ac.state !== 'running') return;
+    const T = this.track, sd = 60 / T.bpm / 4;
+    while (this.nextT < ac.currentTime + 0.12) { this.playStep(this.step, this.nextT, sd); this.step = (this.step + 1) % (T.chords.length * 16); this.nextT += sd; }
+  },
+  playStep(i, t, sd) {
+    const T = this.track, bar = (i / 16) | 0, st = i % 16, [root, ch] = T.chords[bar];
+    const D = T.drums;
+    if (D.kick[st] === 'x') this.kick(t);
+    if (D.snare[st] === 'x' && !(st === 15 && bar % 2 === 0)) this.noise(t, 0.12, 1800, 'bandpass', 0.09);
+    if (D.hat[st] === 'x') this.noise(t, 0.03, 8000, 'highpass', 0.025);
+    if (D.open[st] === 'x' && bar >= 4) this.noise(t, 0.16, 7000, 'highpass', 0.025);
+    if (st % 2 === 0) this.tone(t, mtof(root + (st % 8 === 6 ? 12 : 0)), sd * 1.6, 'square', T.bass.vol, 500); // driving bass 8ths
+    this.tone(t, mtof(ch[st % 3] + T.arp.oct + (st % 6 >= 3 ? 12 : 0)), sd * 0.9, 'triangle', T.arp.vol, 4000, true); // sparkle arp -> echo
+    if (st === 0) for (const n of ch) { this.pad(t, mtof(n), sd * 16, T.pad); }
+    for (const [s0, n, len] of T.lead[bar]) if (s0 === st) this.fm(t, mtof(n), sd * len, T.leadVoice);
+  },
+  out(g, echo) { g.connect(musicBus); if (echo && this.delay) { const s = ac.createGain(); s.gain.value = echo; g.connect(s); s.connect(this.delay); } },
+  tone(t, f, d, type, v, cut, echo) {
+    const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+    o.type = type; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = cut;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0005, t + d);
+    o.connect(lp); lp.connect(g); this.out(g, echo ? 0.5 : 0); o.start(t); o.stop(t + d + 0.02);
+  },
+  fm(t, f, d, V) { // 2-op FM lead: Saturn/Genesis-ish chunk
+    const c = ac.createOscillator(), m = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
+    c.type = 'sine'; m.type = 'sine'; c.frequency.value = f; m.frequency.value = f * V.ratio;
+    mg.gain.setValueAtTime(f * V.index, t); mg.gain.exponentialRampToValueAtTime(f * 0.2, t + d);
+    m.connect(mg); mg.connect(c.frequency);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(V.vol, t + 0.01); g.gain.setValueAtTime(V.vol * 0.8, t + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0005, t + d);
+    // gentle vibrato for "space"
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.5; lg.gain.value = f * 0.006; lfo.connect(lg); lg.connect(c.frequency);
+    c.connect(g); this.out(g, V.echo); [c, m, lfo].forEach(o => { o.start(t); o.stop(t + d + 0.03); });
+  },
+  pad(t, f, d, P) {
+    const g = ac.createGain(), lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = P.cutoff;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(P.vol, t + 0.5); g.gain.setValueAtTime(P.vol, t + d - 0.3); g.gain.linearRampToValueAtTime(0, t + d);
+    for (const det of [-7, 7]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(t + d + 0.05); }
+    lp.connect(g); this.out(g, 0.3);
+  },
+  kick(t) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+    g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + 0.2); },
+  noise(t, d, f, type, v) { const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; fl.type = type; fl.frequency.value = f;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(fl); fl.connect(g); g.connect(musicBus); s.start(t); s.stop(t + d + 0.02); },
+};
+document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume(); }); // pause when tab hidden
+['pointerdown', 'pointerup', 'keydown', 'touchend'].forEach(ev => addEventListener(ev, audioInit, { capture: true }));
+
+// ---------- ZOOM LOCK (iOS ignores user-scalable=no; these stop pinch, double-tap and gesture zoom) ----------
+(function zoomLock() {
+  const stop = e => { if (e.cancelable) e.preventDefault(); };
+  const opt = { passive: false, capture: true };
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, stop, opt)); // iOS Safari pinch gestures
+  document.addEventListener('touchmove', stop, opt);                       // no scroll/pinch moves anywhere (the game never scrolls)
+  document.addEventListener('touchstart', e => { if (e.touches.length > 1) stop(e); }, opt); // 2+ finger start = pinch
+  let lastEnd = 0;
+  document.addEventListener('touchend', e => { const now = e.timeStamp || performance.now(); if (now - lastEnd < 350) stop(e); lastEnd = now; stop(e); }, opt); // kills double-tap-to-zoom (and the 300ms synthetic click; we only use pointer events)
+  document.addEventListener('dblclick', stop, opt);
+  document.addEventListener('wheel', e => { if (e.ctrlKey) stop(e); }, opt);   // trackpad pinch on desktop
+  addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault(); });
+  // if a zoom ever slips through, snap it back by re-applying the viewport meta
+  const meta = document.querySelector('meta[name=viewport]'), base = meta && meta.content;
+  if (window.visualViewport && meta) visualViewport.addEventListener('resize', () => {
+    if (visualViewport.scale > 1.01) { meta.content = base + ',minimum-scale=1'; setTimeout(() => { meta.content = base; }, 60); }
+  });
+})();
 
 // ---------- input ----------
 const held = {}, prev = {};
@@ -92,6 +210,7 @@ dpad.addEventListener('pointerdown', e => { try { dpad.setPointerCapture(e.point
 dpad.addEventListener('pointermove', e => { if (dpadPtrs.has(e.pointerId)) { dpadPtrs.set(e.pointerId, dpadDir(e)); applyDpad(); } });
 const dEnd = e => { dpadPtrs.delete(e.pointerId); applyDpad(); };
 dpad.addEventListener('pointerup', dEnd); dpad.addEventListener('pointercancel', dEnd);
+document.getElementById('bM').addEventListener('pointerdown', e => { e.preventDefault(); audioInit(); setMuted(!muted); });
 for (const [id, k] of [['bA','atk'],['bB','jmp'],['bS','spc'],['bP','pause']]) {
   const b = document.getElementById(id);
   b.addEventListener('pointerdown', e => { touchHeld[k] = true; touchLatch[k] = true; b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (_) {} e.preventDefault(); });
@@ -102,12 +221,12 @@ let tap = null; // canvas tap in internal coords (menus)
 cv.addEventListener('pointerdown', e => {
   const r = cv.getBoundingClientRect();
   tap = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
-  snd(0, 0.001); e.preventDefault();
+  e.preventDefault();
 });
 const inBox = (t, x, y, w, h) => t && t.x >= x && t.x <= x + w && t.y >= y && t.y <= y + h;
 
 function resize() {
-  const vw = innerWidth, vh = innerHeight, portrait = vh > vw;
+  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, portrait = vh > vw; // layout viewport, not pinch-zoom
   const availH = TOUCH && portrait ? Math.max(vh - 320, vh * 0.4) : vh;
   let s = Math.min(vw / W, availH / H); if (s >= 2) s = Math.floor(s * 2) / 2;
   const cw = Math.floor(W * s), ch = Math.floor(H * s);
@@ -163,6 +282,84 @@ function legs(o, k, colL, colS, legH, gap, w = 3) {
   P(-gap - w - k.sw, -legH, w, legH - 2, colL); P(gap + k.sw, -legH, w, legH - 2, colL);
   P(-gap - w - k.sw - 1, -2, w + 2, 2, colS); P(gap + k.sw, -2, w + 3, 2, colS);
 }
+// ---- NORDIC ET: hand-placed original pixel map (upper body) + posed limbs. Adult woman, hourglass, long platinum hair. ----
+// origin: x = col - 13, y = row - 50 (feet at y=0). Facing right.
+const NORDIC_PAL = { H:'#fff6d0', h:'#e6d48e', k:'#b89c58', S:'#f6d2b6', s:'#dca688', E:'#2f7ae8', e:'#ffffff', L:'#5a3828', R:'#d8486a',
+  W:'#eef3fb', M:'#bcc6d8', D:'#7d88a4', T:'#3cd0bc', t:'#21957f', G:'#ffe27a' };
+const NORDIC_MAP = [
+  '..........hHHHH.....',  // -50
+  '........hHHHHHHH....',
+  '.......hHHHHHHHHH...',
+  '......hHHHHHHHHHHH..',
+  '......hHHHHHHHHHHHh.',
+  '.....hHHHHHHHHSHHHH.',  // -45 bangs
+  '.....hHHHHHHSSSSSHh.',
+  '.....hHHHHHSSLLSSSL.',  //      brows
+  '.....hHHHHHSeEESSES.',  //      eyes (white + blue, far eye)
+  '....hhHHHHHSSESSSSS.',
+  '....hHHHHHHsSSSSSSSS',  // -40  nose tip
+  '....hHHHHHHHsSSSRRS.',  //      lips
+  '....hHHHHHHHhsSSSS..',
+  '...hHHHHHHHhh.sSS...',  //      neck
+  '...hHHHHHHDTTsSSTTD.',  // -36  open teal collar (V neckline)
+  '...hHHHHHDMWTsSSTWMD',
+  '...hHHHHhDWWWTSSTWWD',
+  '..hHHHHHhDWWWWTTWWWD',
+  '..hHHHHHhDMWWWWWWWMD',  // -32  bust, contoured by darker sides
+  '..hHHHHHhDMWWWWWWWMD',
+  '..hHHHHHhDMMWWWWWMMD',
+  '..hHHHHH..DMMWWWMMD.',  //      under-bust
+  '..hHHHHk...DTWWWTD..',  //      waist cinches in (teal side seams)
+  '..hHHHk....DTWWTD...',
+  '...hHHk....DTWWTD...',  // -26  narrowest
+  '...hHk....DTWWWWTD..',
+  '....hk...tTTTGTTTTt.',  // -24  belt + buckle
+  '.........DTWWWWWWTD.',  //      hips flare
+  '........DTWWWWWWWWTD',
+  '........DTWWWWWWWWTD',  // -21
+];
+const NORDIC_RUNS = (() => { const out = []; NORDIC_MAP.forEach((row, r) => { let c = 0; while (c < row.length) { const ch = row[c]; if (ch === '.') { c++; continue; } let e = c; while (row[e + 1] === ch) e++; out.push([c - 13, r - 50, e - c + 1, ch]); c = e + 1; } }); return out; })();
+function drawNordic(e, k) {
+  const C = NORDIC_PAL; const b = k.bob; const lean = k.hurt ? -2 : (k.arm ? 1 : 0);
+  const sway = Math.round(Math.sin(e.anim * 0.12) * 1); // hair + hip sway
+  const hairLift = k.air ? -2 : 0;
+  // back arm (mostly hidden behind body/hair)
+  if (k.arm) { P(-4 + lean, -35 + b, 3, 7, C.D); P(-5 + lean, -29 + b, 3, 3, C.s); }
+  else P(-5 + lean, -35 + b, 3, 9, C.D), P(-5 + lean, -26 + b, 3, 3, C.s);
+  // legs: long, thighs full at the hip tapering to the knee, teal boots; close "model" stance
+  const leg = (x, swing, front) => {
+    const lc = front ? C.W : C.M, sh = front ? C.M : C.D;
+    if (k.air) { const kx = front ? 3 : -2; P(x + kx, -21 + b, 5, 7, lc); P(x + kx + (front ? 2 : 0), -14 + b, 4, 6, lc); P(x + kx + (front ? 2 : 0), -8 + b, 4, 5, C.T); return; }
+    const sw = front ? swing : -swing;
+    P(x + Math.round(sw / 3), -21 + b, 5, 7, lc); P(x + Math.round(sw / 3) + (front ? 4 : 0), -20 + b, 1, 6, sh); // thigh + outer shade
+    P(x + Math.round(sw / 2) + 1, -14 + b, 4, 5, lc);                                                          // knee/calf
+    P(x + sw + 1, -9, 4, 7, C.T); P(x + sw + 1, -9, 4, 1, '#9ff');                                             // boot shaft
+    P(x + sw + (front ? 1 : 0), -2, 5, 2, '#f4f8ff');                                                          // boot foot
+  };
+  leg(-4, k.sw, false); leg(0, k.sw, true);
+  // upper body pixel map
+  for (const [x, y, w, ch] of NORDIC_RUNS) {
+    let c = C[ch]; if (k.hurt && (ch === 'E' || ch === 'e')) c = C.L; // eyes shut when hit
+    const hairCol = ch === 'H' || ch === 'h' || ch === 'k';
+    const dx = lean + (hairCol && x < -6 ? -sway + (k.arm ? -1 : 0) : 0) + (y > -27 && !hairCol ? sway * 0 : 0);
+    P(x + dx, y + b + (hairCol && x < -6 ? hairLift : 0), w, 1, c);
+  }
+  // front arm + light blade
+  if (k.arm) {
+    P(4 + lean, -34 + b, 7, 3, C.W); P(10 + lean, -34 + b, 3, 3, C.S);           // arm out
+    P(12 + lean, -36 + b, 2, 6, C.D);                                              // hilt
+    P(14 + lean, -35 + b, 20, 2, '#bff'); P(14 + lean, -35 + b, 20, 1, '#fff');  // blade
+    if (e.combo === 2 || e.st === 'airatk') { P(16 + lean, -42 + b, 14, 1, '#7ff'); P(18 + lean, -28 + b, 12, 1, '#7ff'); } // slash arcs on finisher/kick
+  } else if (k.spc) {
+    P(4, -40 + b, 3, 8, C.W); P(4, -43 + b, 3, 3, C.S); P(5, -62 + b, 2, 19, '#fff'); P(4, -62 + b, 4, 1, '#7ff'); // blade raised overhead
+  } else if (k.air) {
+    P(5 + lean, -36 + b, 6, 3, C.W); P(10 + lean, -38 + b, 3, 3, C.S); P(12 + lean, -46 + b, 2, 10, '#bff'); // blade up while airborne
+  } else {
+    // hand on hip: elbow out leaves a gap that shows the waist curve
+    P(6 + lean, -35 + b, 3, 4, C.W); P(8 + lean, -32 + b, 3, 4, C.W); P(7 + lean, -28 + b, 3, 2, C.W); P(5 + lean, -27 + b, 3, 3, C.S);
+    P(5 + lean, -24 + b, 1, 15, '#bff'); P(4 + lean, -25 + b, 3, 2, C.D);       // blade hanging from the hip hand
+  }
+}
 function drawFighter(id, e, sx, sy, face, flash, alpha = 1) {
   const k = pose(e); const b = k.bob; const lean = k.hurt ? -2 : (k.arm ? 1 : 0);
   if (id === 'human') {
@@ -195,25 +392,7 @@ function drawFighter(id, e, sx, sy, face, flash, alpha = 1) {
     P(0 + lean, -22 + b, 3, 1, '#678');
     if (k.arm) { P(4 + lean, -16 + b, 8, 2, skin); P(12 + lean, -18 + b, 4, 5, '#e8f'); }
     else P(4 + lean, -17 + b, 2, 7, skin);
-  } else if (id === 'nordic') {
-    // adult woman, tall, platinum ponytail, silver flight suit, teal scarf, light blade
-    const skin = '#f0c8a8', suit = '#c8d0dc', dark = '#8890a8', hair = '#f8f0c0', teal = '#3cc8b8';
-    const pt = Math.round(Math.sin(e.anim * 0.15) * 1.5) + (k.arm ? 2 : 0);
-    P(-10 + lean - pt, -42 + b, 4, 3, hair); P(-12 + lean - pt, -40 + b, 3, 12, hair); P(-13 + lean - pt, -30 + b, 3, 5, '#e8d890'); // ponytail
-    P(-9 + lean - pt, -32 + b, 4, 10, teal); // scarf tail
-    P(-5 + lean, -34 + b, 3, 10, dark); // back arm
-    legs(e, k, suit, '#fff', 19, 1, 3);
-    P(-4 + lean, -21 + b, 9, 4, dark); // hips/belt
-    P(-3 + lean, -27 + b, 7, 6, suit); // waist (narrow)
-    P(-4 + lean, -33 + b, 9, 6, suit); // chest/shoulders
-    P(-1 + lean, -32 + b, 4, 1, '#fff'); P(-4 + lean, -22 + b, 9, 1, teal); // shine + belt line
-    P(-4 + lean, -35 + b, 9, 3, teal); // high collar
-    P(-3 + lean, -43 + b, 8, 8, skin); // face
-    P(-4 + lean, -45 + b, 9, 3, hair); P(-4 + lean, -43 + b, 2, 5, hair); P(4 + lean, -43 + b, 1, 3, hair); // hair + fringe
-    P(2 + lean, -40 + b, 2, 1, '#2a6ad8'); P(2 + lean, -37 + b, 2, 1, '#c45a6a'); // eye, lips
-    if (k.arm) { P(4 + lean, -31 + b, 9, 3, suit); P(12 + lean, -32 + b, 3, 4, skin); P(14 + lean, -31 + b, 18, 2, '#cff'); P(14 + lean, -32 + b, 18, 1, '#fff'); }
-    else { P(4 + lean, -32 + b, 3, 10, suit); P(4 + lean, -22 + b, 3, 3, skin); P(6 + lean, -30 + b, 1, 12, '#cff'); }
-  }
+  } else if (id === 'nordic') { drawNordic(e, k); }
   flush(sx, sy, face, ACTOR, flash, alpha);
 }
 function drawEnemy(e, sx, sy, face, flash, alpha) {
@@ -545,7 +724,7 @@ function updateFx() {
 function update() {
   frame++;
   for (const k of ['l','r','u','dn','atk','jmp','spc','pause','ok','mute']) { cur[k] = isHeld(k); latch[k] = false; touchLatch[k] = false; }
-  if (pressed('mute')) muted = !muted;
+  if (pressed('mute')) setMuted(!muted);
   const ok = pressed('atk') || pressed('ok'), back = pressed('jmp');
   if (scene === 'title') { if (ok || pressed('spc') || tap) { scene = 'select'; snd(660, .1); } }
   else if (scene === 'select') {
@@ -624,7 +803,7 @@ function drawHUD() {
   ctx.fillStyle = 'rgba(10,4,24,.7)'; ctx.fillRect(2, 2, 142, 32);
   ctx.fillStyle = F.col; ctx.fillRect(4, 4, 20, 20);
   ctx.save(); ctx.beginPath(); ctx.rect(4, 4, 20, 20); ctx.clip();
-  drawFighter(F.id, { st: 'idle', anim: 0, z: 0, t: 0 }, 14, { human: 61, andro: 65, arctu: 56, nordic: 70 }[F.id], 1, false); ctx.restore(); // face crop
+  drawFighter(F.id, { st: 'idle', anim: 0, z: 0, t: 0 }, 14, { human: 61, andro: 65, arctu: 56, nordic: 76 }[F.id], 1, false); ctx.restore(); // face crop
   text(F.name, 30, 5, 1, '#fff'); text('LV' + level, 140, 5, 1, '#4ff', 'right');
   bar(30, 12, 110, 5, p.hp / p.maxHp, p.hp / p.maxHp < 0.3 ? '#f44' : '#fd3');
   bar(30, 19, 110, 3, p.sp / 100, p.sp >= 100 && (frame >> 3) % 2 ? '#fff' : '#48f', '#112');
@@ -707,7 +886,7 @@ function drawSelect() {
     ctx.fillStyle = on ? f.col : '#3a2a5a'; ctx.fillRect(x - 2, y - 2, 94, 154);
     ctx.fillStyle = '#0c0618'; ctx.fillRect(x, y, 90, 150);
     ctx.fillStyle = on ? '#2a1a4a' : '#1a1030'; ctx.fillRect(x + 4, y + 4, 82, 70);
-    ctx.save(); ctx.beginPath(); ctx.rect(x + 4, y + 4, 82, 70); ctx.clip(); ctx.translate(x + 45, y + 72);
+    ctx.save(); ctx.beginPath(); ctx.rect(x + 4, y + 4, 82, 70); ctx.clip(); ctx.translate(x + 45, y + 72); if (f.id === 'nordic') ctx.scale(0.88, 0.88); // taller sprite: fit the existing card
     drawFighter(f.id, { st: on ? (Math.floor(frame / 40) % 3 === 2 ? 'atk' : 'idle') : 'idle', anim: frame, z: 0, t: 0 }, 0, 0, 1, false);
     ctx.restore();
     text(f.name, x + 45, y + 80, 1, on ? '#ff4' : '#fff', 'center');
@@ -737,4 +916,7 @@ function loop(now) {
   render(); requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.__pieces = { get scene() { return scene; }, set scene(v) { scene = v; }, get player() { return player; }, get enemies() { return enemies; }, start(f = 0, d = 1) { selIdx = f; diffIdx = d; D = DIFF[DIFFS[d]]; F = FIGHTERS[f]; newGame(); scene = 'play'; }, setCam(x) { camX = x; } };
+window.__pieces = { get cam() { return camX; }, showcase(g, scale) { const keep = ctx; ctx = g; g.imageSmoothingEnabled = false; g.fillStyle = '#2a1a44'; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+    const poses = [['IDLE', { st: 'idle', anim: 0, z: 0 }], ['WALK', { st: 'walk', anim: 5, z: 0 }], ['ATTACK', { st: 'atk', anim: 0, z: 0, combo: 2 }], ['JUMP', { st: 'air', anim: 0, z: 2 }], ['HURT', { st: 'hurt', anim: 0, z: 0 }], ['SPECIAL', { st: 'spc', anim: 0, z: 0 }]];
+    poses.forEach(([n, e], i) => { g.save(); g.translate(110 + i * 210, g.canvas.height - 30); g.scale(scale, scale); drawFighter('nordic', e, 0, 0, 1, false); g.restore(); });
+    ctx = keep; }, get scene() { return scene; }, set scene(v) { scene = v; }, get player() { return player; }, get enemies() { return enemies; }, start(f = 0, d = 1) { selIdx = f; diffIdx = d; D = DIFF[DIFFS[d]]; F = FIGHTERS[f]; newGame(); scene = 'play'; }, setCam(x) { camX = x; } };
