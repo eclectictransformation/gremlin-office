@@ -7,7 +7,8 @@ import * as THREE from "../desks-preview-q7m4/vendor/three.module.min.js";
 
 export { THREE };
 export const PAL = { cream: "#E8E4D8", paper: "#F1EDE2", sage: "#A6B89A", forest: "#54664A", moss: "#3A4A33", ink: "#1A1A18", clay: "#B8775A", wood: "#9a7653", oak: "#c9a57a" };
-export const H = 3, T = 0.12, DOOR = 1.2, R = 0.28, EYE = 1.6;
+// H: mall ceiling height. Bryan (yes, Nov 30 2026): vaulted ceilings at 20 ft = 6.096 m (was 3 m flat).
+export const H = 6.096, T = 0.12, DOOR = 1.2, R = 0.28, EYE = 1.6;
 export const FLOOR = { hall: "#8fa283", room: "#b08a62", gallery: "#d8cfbd" }; // floor colours used in the office
 
 export function canvasTex(w, h, draw) {
@@ -45,7 +46,8 @@ export function makeKit(scene) {
     const piece = (a, b, y, h, mm, thick = T) => { if (b - a < 0.005) return; const c = (a + b) / 2; const bx = box(x0 + ux * c, y, z0 + uz * c, b - a, h, thick, mm); bx.rotation.y = ry; };
     let cur = 0; [...gaps].sort((a, b) => a.c - b.c).forEach((g) => {
       if (g.c - g.w / 2 > cur) piece(cur, g.c - g.w / 2, H / 2, H, m);
-      piece(g.c - g.w / 2, g.c + g.w / 2, (H + 2.2) / 2, H - 2.2, m); cur = g.c + g.w / 2;
+      const top = g.top == null ? 2.2 : g.top; // g.top: where the wall over the gap starts (>= H: open to the ceiling)
+      if (top < H - 0.005) piece(g.c - g.w / 2, g.c + g.w / 2, (H + top) / 2, H - top, m); cur = g.c + g.w / 2;
     });
     if (L > cur) piece(cur, L, H / 2, H, m);
     const th = trimH(); let tc = 0; [...gaps].sort((a, b) => a.c - b.c).forEach((g) => { piece(tc, g.c - g.w / 2, 0.004 + th / 2, th, trimM, T + 0.04); tc = g.c + g.w / 2; }); piece(tc, L, 0.004 + th / 2, th, trimM, T + 0.04);
@@ -55,7 +57,20 @@ export function makeKit(scene) {
     const f = new THREE.Mesh(new THREE.ShapeGeometry(sh), mat(color, { roughness: 0.95 })); f.rotation.x = -Math.PI / 2; f.position.y = y; scene.add(f); return f;
   };
   const ceiling = (x0, x1, z0, z1) => { const c = new THREE.Mesh(planeGeo, ceilM); c.rotation.x = Math.PI / 2; c.scale.set(x1 - x0, z1 - z0, 1); c.position.set((x0 + x1) / 2, H, (z0 + z1) / 2); scene.add(c); };
-  const lightPanel = (x, z, w = 1.2, d = 0.6, ry = 0) => { const b = box(x, H - 0.02, z, w, 0.03, d, mat("#fff7e0", { emissive: "#fff2cc", emissiveIntensity: 1.2 })); b.rotation.y = ry; return b; };
+  // Vaulted ceiling (Bryan: vaulted ceilings at 20 ft): the flat ceiling at H with round holes, and over each hole a
+  // shallow dome (a sphere cap) that springs from H and rises h. domes: [{x, z, r, h}]. Returns y(x, z) of the ceiling.
+  const ceilM2 = mat("#f5f1e7", { emissive: "#efe7d6", emissiveIntensity: 0.55, side: THREE.DoubleSide });
+  function vaultCeiling(x0, x1, z0, z1, domes) {
+    const sh = new THREE.Shape([new THREE.Vector2(x0, -z0), new THREE.Vector2(x1, -z0), new THREE.Vector2(x1, -z1), new THREE.Vector2(x0, -z1)]);
+    domes.forEach((d) => { const ho = new THREE.Path(); ho.absarc(d.x, -d.z, d.r, 0, Math.PI * 2, true); sh.holes.push(ho); });
+    const f = new THREE.Mesh(new THREE.ShapeGeometry(sh, 48), ceilM2); f.rotation.x = -Math.PI / 2; f.position.y = H; scene.add(f);
+    domes.forEach((d) => { d.rs = (d.r * d.r + d.h * d.h) / (2 * d.h); d.cy = H + d.h - d.rs;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(d.rs, 64, 16, 0, Math.PI * 2, 0, Math.asin(d.r / d.rs)), ceilM2); m.position.set(d.x, d.cy, d.z); scene.add(m);
+      for (let k = 1; k <= 3; k++) { const rr = d.r * k / 4, y = d.cy + Math.sqrt(d.rs * d.rs - rr * rr) - 0.03; // forest ribs so the vault reads
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.035, 6, 96), trimM); rib.rotation.x = Math.PI / 2; rib.position.set(d.x, y, d.z); scene.add(rib); } });
+    return (x, z) => { for (const d of domes) { const rr = Math.hypot(x - d.x, z - d.z); if (rr < d.r) return d.cy + Math.sqrt(d.rs * d.rs - rr * rr); } return H; };
+  }
+  const lightPanel = (x, z, w = 1.2, d = 0.6, ry = 0, y = H) => { const b = box(x, y - 0.02, z, w, 0.03, d, mat("#fff7e0", { emissive: "#fff2cc", emissiveIntensity: 1.2 })); b.rotation.y = ry; return b; };
   const plant = (x, z, s = 1, parent = scene) => {
     box(x, 0.22 * s, z, 0.4 * s, 0.44 * s, 0.4 * s, mat(PAL.clay), parent);
     const g = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38 * s, 1), mat("#5f7f4f", { flatShading: true })); g.position.set(x, 0.75 * s, z); parent.add(g);
@@ -96,5 +111,5 @@ export function makeKit(scene) {
     box(0, 0, 0, pw + 0.18, ph + 0.18, 0.06, mat("#2c2a24", { roughness: 0.5 }), g); box(0, 0, 0.035, pw + 0.08, ph + 0.08, 0.02, mat("#f8f5ec"), g);
     return plane(tex, pw, ph, 0, 0, 0.055, 0, g);
   }
-  return { mat, box, plane, wallSeg, floorPoly, ceiling, lightPanel, plant, door, DESKS, hangPicture, wallM, trimM };
+  return { mat, box, plane, wallSeg, floorPoly, ceiling, vaultCeiling, lightPanel, plant, door, DESKS, hangPicture, wallM, trimM };
 }

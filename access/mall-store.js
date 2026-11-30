@@ -7,10 +7,12 @@
   "use strict";
   var MALL_LIVE = false; /* stays false until the mall SQL is applied on eclectic-desks and Bryan yeses it */
   var KEY = "desksMall.mock.v1", MAX_HANGINGS = 5, MAX_SHOP_ITEMS = 5;
+  /* Bryan (Nov 30 2026): the three circles are no longer Contractors / Retail / Food. 30 mixed spots, numbered 1-30.
+     The keys stay only because spot ids (e.g. "retail-5") are stored data. */
   var CIRCLES = [
-    { key: "contractors", label: "Contractors" },
-    { key: "retail", label: "Retail" },
-    { key: "food", label: "Food" }
+    { key: "contractors", label: "Spots 1\u201310", first: 1 },
+    { key: "retail", label: "Spots 11\u201320", first: 11 },
+    { key: "food", label: "Spots 21\u201330", first: 21 }
   ];
   /* Desk types: ONLY desks already drawn in the employee office code (desks-preview-q7m4). Nothing new is drawn. */
   var DESK_TYPES = [
@@ -140,6 +142,6 @@
     liveReady: MALL_LIVE,
     isLocal: !live(), CIRCLES: CIRCLES, DESK_TYPES: DESK_TYPES, MAX_HANGINGS: MAX_HANGINGS, MAX_SHOP_ITEMS: MAX_SHOP_ITEMS,
     isAdmin: isAdmin, isEmployee: isEmployee, officeAccess: officeAccess, isSponsor: isSponsor, walkTarget: walkTarget,
-    spotLabel: function (s) { var c = CIRCLES.find(function (z) { return z.key === s.circle; }); return (c ? c.label : s.circle) + " spot " + s.n; }
+    spotLabel: function (s) { var c = CIRCLES.find(function (z) { return z.key === s.circle; }); return "Spot " + (c ? c.first + s.n - 1 : s.n); }
   };
 })();

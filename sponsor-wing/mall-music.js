@@ -1,9 +1,9 @@
-// Mall background music (Bryan t1037u). LOCAL BUILD.
+// Mall audio engine. LOCAL BUILD. Bryan (Nov 30 2026, radio everywhere): NO mall background music any more.
+// Only the short original fall tune uses this engine now; the radio (stations.js) is the mall's sound.
 // The audio engine below is COPIED from workshop/pieces/game.js (buildAudioGraph + MusicPlayer + Music:
 // FM lead, triangle arp with dotted-8th echo, detuned-saw pad, bass 8ths, synthesized kick/snare/hats).
 // game.js itself is not modified, and none of its tracks (downtown / station / station_creepy) are used here.
-// The one track is new and original: "mall", a light, happy little C-major loop (not a battle track).
-// Quieter than PIECES (PIECES MUSIC_VOL is 1.0; the mall uses 0.4). Starts only from a user gesture.
+// The one track left is new and original: "fall". The old "mall" loop is removed. Starts only from a user gesture.
 let ac = null, musicBus = null, noiseBuf = null, master = null;
 const MUSIC_VOL = 0.4;
 function buildAudioGraph(c) {
@@ -19,24 +19,21 @@ function buildAudioGraph(c) {
 }
 const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
 const TRACKS = {
-  // "Mall" - C major, easy mid-tempo bounce: C, Am, F, G, C, Am, Dm, G7. Bright FM lead, soft kick, light snare, offbeat hats.
-  mall: {
-    bpm: 112,
-    chords: [[36,[64,67,71]],[33,[60,64,69]],[41,[65,69,72]],[43,[62,67,71]], [36,[64,67,71]],[33,[60,64,69]],[38,[62,65,69]],[43,[65,67,71]]],
+  // "Fall" - NEW and original (Bryan: a "do do do do do do do" while you fall off the upstairs edge). Seven plain "do"s
+  // stepping down, a breath, seven more a little lower, then back up. Not any game-show or TV theme.
+  fall: {
+    bpm: 132,
+    chords: [[45,[69,72,76]],[41,[65,69,72]],[43,[67,71,74]],[40,[64,67,71]]],
     lead: [
-      [[0,76,2],[2,79,2],[4,84,4],[8,83,2],[10,79,2],[12,76,4]],
-      [[0,81,4],[4,79,2],[6,76,2],[8,72,6],[14,74,2]],
-      [[0,77,2],[2,81,2],[4,84,4],[8,86,2],[10,84,2],[12,81,4]],
-      [[0,79,6],[6,77,2],[8,74,4],[12,71,4]],
-      [[0,76,2],[2,79,2],[4,84,2],[6,88,6],[12,86,2],[14,84,2]],
-      [[0,84,4],[4,81,4],[8,76,8]],
-      [[0,77,2],[2,81,2],[4,86,4],[8,84,2],[10,81,2],[12,77,4]],
-      [[0,79,4],[4,83,4],[8,86,4],[12,84,4]],
+      [[0,81,1],[2,79,1],[4,77,1],[6,76,1],[8,74,1],[10,72,1],[12,71,2]],
+      [[0,77,1],[2,76,1],[4,74,1],[6,72,1],[8,71,1],[10,69,1],[12,67,2]],
+      [[0,79,1],[2,77,1],[4,76,1],[6,74,1],[8,72,1],[10,71,1],[12,69,2]],
+      [[0,76,1],[2,74,1],[4,72,1],[6,71,1],[8,69,1],[10,67,1],[12,64,3]],
     ],
-    drums: { kick: 'x.......x.......', snare: '....x.......x...', hat: '..x...x...x...x.', open: '................' },
-    leadVoice: { type: 'fm', ratio: 2, index: 0.9, vol: 0.15, echo: 0.3 },
-    arp: { vol: 0.04, oct: 12 }, pad: { vol: 0.03, cutoff: 1600 }, bass: { vol: 0.12, cut: 800, wave: 'square' },
-    mix: { kick: 0.28, snare: 0.12, hat: 0.05, open: 0 },
+    drums: { kick: 'x.......x.......', snare: '................', hat: 'x.x.x.x.x.x.x...', open: '................' },
+    leadVoice: { type: 'fm', ratio: 1, index: 0.6, vol: 0.2, echo: 0.15 },
+    arp: { vol: 0.012, oct: 12, sparse: true }, pad: { vol: 0.02, cutoff: 1200 }, bass: { vol: 0.1, cut: 700, wave: 'triangle' },
+    mix: { kick: 0.18, snare: 0, hat: 0.03, open: 0 },
   },
 };
 function MusicPlayer(track, startT, startStep) {
@@ -96,34 +93,34 @@ MusicPlayer.prototype = {
     g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(fl); fl.connect(g); g.connect(this.bus); s.start(t); s.stop(t + d + 0.02); },
 };
 
-// ---- the mall's own small controller: start on a gesture, pause for the radio, stop on leaving ----
-let player = null, held = false, stopped = false, allowed = true;
-function play() {
-  if (!ac || player || held || stopped || !allowed) return;
-  player = new MusicPlayer(TRACKS.mall, ac.currentTime + 0.08, 0); player.start();
-  player.bus.gain.setValueAtTime(0.0001, ac.currentTime); player.bus.gain.linearRampToValueAtTime(1, ac.currentTime + 0.8);
-}
-function quiet() {
-  if (!player) return; const p = player; player = null;
-  try { p.bus.gain.setValueAtTime(p.bus.gain.value, ac.currentTime); p.bus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.25); } catch (e) {}
-  setTimeout(() => p.stop(), 350);
+let stopped = false;
+// the fall tune: its own small player (the radio, if on, keeps playing under it)
+let fallPlayer = null;
+function fallTune(on) {
+  if (on) {
+    if (!ac || fallPlayer || stopped) return;
+    if (ac.state !== 'running' && !document.hidden) { try { ac.resume(); } catch (e) {} }
+    fallPlayer = new MusicPlayer(TRACKS.fall, ac.currentTime + 0.05, 0); fallPlayer.start();
+  } else if (fallPlayer) {
+    const p = fallPlayer; fallPlayer = null;
+    try { p.bus.gain.setValueAtTime(p.bus.gain.value, ac.currentTime); p.bus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.2); } catch (e) {}
+    setTimeout(() => p.stop(), 300);
+  }
 }
 export const MallMusic = {
-  // call only from a real user gesture (iOS rule)
+  // call only from a real user gesture (iOS rule). Only gets the audio context ready for the fall tune; plays nothing.
   start() {
     if (stopped) return;
     try {
       if (!ac) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {} ac = new (window.AudioContext || window.webkitAudioContext)(); buildAudioGraph(ac); }
       if (ac.state !== 'running' && !document.hidden) ac.resume();
-      play();
     } catch (e) {}
   },
-  hold(on) { held = !!on; if (held) quiet(); else play(); }, // the radio is playing -> music pauses; radio stops -> music comes back
-  allow(on) { allowed = !!on; if (allowed) play(); else quiet(); }, // only on the mall floor, not on a ride or upstairs
-  stop() { stopped = true; quiet(); try { if (ac) setTimeout(() => ac && ac.close(), 400); } catch (e) {} },
-  get playing() { return !!player; }, get started() { return !!ac; }, get held() { return held; }, get allowed() { return allowed; },
+  fall(on) { fallTune(!!on); }, // falling off the upstairs edge: the short "do do do" tune
+  get falling() { return !!fallPlayer; },
+  get playing() { return false; }, get started() { return !!ac; }, // there is no mall music player at all
   get state() { return ac ? ac.state : 'none'; },
 };
 addEventListener('pagehide', () => MallMusic.stop());
 document.addEventListener('visibilitychange', () => { if (!ac || stopped) return; if (document.hidden) ac.suspend(); else ac.resume(); });
-addEventListener('pageshow', (e) => { if (e.persisted) { stopped = false; ac = null; player = null; } }); // back-button cache: allow a fresh start on the next tap
+addEventListener('pageshow', (e) => { if (e.persisted) { stopped = false; ac = null; } }); // back-button cache: allow a fresh start on the next tap

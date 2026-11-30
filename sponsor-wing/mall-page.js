@@ -67,14 +67,18 @@ if (!webglOK()) {
       });
     },
     onPlace: (p) => {
-      if (p.floor === "up") { $("where").textContent = "Upstairs. The EXIT is " + Math.round(p.exitDist) + " m away"; return; }
+      if (p.floor === "up") { $("where").textContent = "Upstairs. The EXIT is " + Math.round(p.exitDist) + " m away";
+        $("to-exit").hidden = !(p.exitDist > 150) || p.falling; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
+      if (p.floor === "garden") { $("where").textContent = "Garden"; return; }
       const area = p.area, s = spots.find((z) => z.id === area), c = L.CIRCLES.find((z) => z.key === area);
       $("where").textContent = s ? M.spotLabel(s) : c ? c.label : area === "arcade" ? "Arcade" : area === "escalator" ? "Escalator" : "The mall";
     },
-    // Upstairs: Lie down + the radio bar, walking or lying. Leaving upstairs (escalator down) stops the radio.
-    // Mall music only on the mall floor, not on a ride and not upstairs (Bryan t1053u).
-    onFloor: (f) => { $("lie").hidden = f !== "up"; $("p-listen").hidden = f !== "up"; if (f !== "up") { radioOpen(false); syncMusic(); stopAudio(); $("lie").textContent = "Lie down"; } else syncMusic(); },
-    onRide: () => syncMusic(),
+    // Lie down is upstairs only. The radio bar is everywhere in the mall (Bryan, Nov 30 2026: radio everywhere) and a
+    // station keeps playing across the mall floor, the escalator rides, upstairs and the garden. No mall music.
+    onFloor: (f) => { $("lie").hidden = f !== "up"; if (f !== "up") { $("to-exit").hidden = true; $("lie").textContent = "Lie down"; } },
+    onSit: (on) => { $("sit-up").hidden = !on; },
+    // falling off the upstairs edge: the short original "do do do" tune. The radio keeps playing under it and on landing.
+    onFall: (on) => { MallMusic.fall(on); if (on) $("to-exit").hidden = true; },
   });
   window.__mall = mall; // local preview / screenshots only
   setInterval(() => presence.update(mall.state()), 300);
@@ -113,7 +117,7 @@ if (!webglOK()) {
   let saved = "first"; try { saved = localStorage.getItem(CAM_KEY) === "third" ? "third" : "first"; } catch (e) {}
   setCam(saved); b.onclick = () => setCam(mall && mall.cam === "third" ? "first" : "third");
 }
-// Background music: starts on the first real tap / key (browsers only allow sound after a gesture).
+// No background music (Bryan, Nov 30 2026). The first real tap / key only readies the audio context for the fall tune.
 {
   const go = () => MallMusic.start();
   ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, go, { capture: true, passive: true }));
@@ -146,7 +150,7 @@ function drawMap() {
   const cv = $("map-cv"), g = cv.getContext("2d"), W = cv.width, Hh = cv.height; g.clearRect(0, 0, W, Hh);
   if (mall && mall.floor === "up") { g.fillStyle = "#cfe0f2"; g.fillRect(0, 0, W, Hh); g.fillStyle = "#fff"; g.beginPath(); g.arc(W / 2, Hh / 2, W * 0.44, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 3; g.stroke();
     g.fillStyle = "#3A4A33"; g.font = "bold 22px system-ui"; g.textAlign = "center"; g.fillText("Upstairs: the EXIT is in the middle", W / 2, 40);
-    const st = mall.state(), k = (W * 0.44) / 2400; g.fillStyle = "#3A4A33"; g.fillRect(W / 2 - 8, Hh / 2 - 8, 16, 16); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(W / 2 + st.x * k, Hh / 2 + st.z * k, 8, 0, 7); g.fill(); return; }
+    const st = mall.state(), k = (W * 0.44) / mall.DISC; g.fillStyle = "#3A4A33"; g.fillRect(W / 2 - 8, Hh / 2 - 8, 16, 16); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(W / 2 + st.x * k, Hh / 2 + st.z * k, 8, 0, 7); g.fill(); return; }
   const geoms = mall ? mall.geoms : L.CIRCLES.map(L.circleGeom);
   let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
   geoms.forEach((q) => q.outer.forEach(([x, z]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }));
@@ -158,35 +162,37 @@ function drawMap() {
   [L.ARCADE, L.ESCALATOR].forEach((R) => poly(L.roomOff(R).poly, "#b08a62"));
   geoms.forEach((q) => { poly([q.corr.hubL, q.corr.hubR, q.corr.entR, q.corr.entL], "#8fa283"); poly(q.inner, "#d8cfbd");
     q.shops.forEach((sh) => { const sp = spots.find((z) => z.id === sh.id); poly([sh.a, sh.b, sh.ob, sh.oa], sp && sp.owner ? "#A6B89A" : "#b08a62");
-      const c = P([(sh.a[0] + sh.b[0] + sh.oa[0] + sh.ob[0]) / 4, (sh.a[1] + sh.b[1] + sh.oa[1] + sh.ob[1]) / 4]); g.fillStyle = "#1A1A18"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(sh.n), c[0], c[1]); });
-    const [cx, cz] = P(q.center); g.fillStyle = "#3A4A33"; g.font = "bold 20px Georgia, serif"; g.fillText(q.C.label, cx, cz); });
+      const c = P([(sh.a[0] + sh.b[0] + sh.oa[0] + sh.ob[0]) / 4, (sh.a[1] + sh.b[1] + sh.oa[1] + sh.ob[1]) / 4]); g.fillStyle = "#1A1A18"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(sh.num), c[0], c[1]); });
+    const [cx, cz] = P(q.center); g.fillStyle = "#3A4A33"; g.font = "bold 18px Georgia, serif"; g.fillText(q.C.label, cx, cz); });
+  { const S = L.STAGE; poly([[S.x - S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z + S.d / 2], [S.x - S.w / 2, S.z + S.d / 2]], "#9a7653");
+    L.BENCHES.forEach((b) => poly([[b.x0, b.z - 0.25], [b.x1, b.z - 0.25], [b.x1, b.z + 0.25], [b.x0, b.z + 0.25]], "#c9a57a"));
+    const [sx, sy] = P([S.x, S.z]); g.fillStyle = "#F1EDE2"; g.font = "bold 13px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Stage", sx, sy); }
+  g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
   g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
   [[L.ARCADE, "Arcade"], [L.ESCALATOR, "Escalator"]].forEach(([R, t]) => { const r = L.roomOff(R), [x, y] = P(r.at(R.d / 2, 0)); g.fillText(t, x, y); });
+  { const r = L.roomOff(L.ESCALATOR), [x, y] = P(r.at(-1.2, L.GARDEN_DOORS.offset)); g.fillText("Garden", x, y); }
   { const [x, y] = P([0, 8.2]); g.fillText("Doors: Desks / Gremlin World / Employee office", x, y + 22); }
-  if (mall) { const st = mall.state(), [x, y] = P([st.x, st.z]); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.stroke();
+  if (mall && mall.floor === "mall") { const st = mall.state(), [x, y] = P([st.x, st.z]); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.stroke();
     g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(st.yaw) * 22, y - Math.cos(st.yaw) * 22); g.lineWidth = 4; g.stroke(); g.fillStyle = "#1A1A18"; g.fillText("You", x, y - 18); }
 }
 $("map-cv").addEventListener("click", (e) => {
-  if (!mall || !mapXf || mall.floor === "up") return; const r = e.target.getBoundingClientRect(), k = e.target.width / r.width;
+  if (!mall || !mapXf || mall.floor !== "mall") return; const r = e.target.getBoundingClientRect(), k = e.target.width / r.width;
   const x = ((e.clientX - r.left) * k - mapXf.ox) / mapXf.s, z = ((e.clientY - r.top) * k - mapXf.oz) / mapXf.s;
-  let best = null, bd = 4; mall.places.forEach((p) => { const sp = p.spot; const c = sp ? [(sp.a[0] + sp.b[0] + sp.oa[0] + sp.ob[0]) / 4, (sp.a[1] + sp.b[1] + sp.oa[1] + sp.ob[1]) / 4] : [p.x, p.z]; const d = Math.hypot(c[0] - x, c[1] - z); if (d < bd) { bd = d; best = p; } });
+  let best = null, bd = 4; mall.places.forEach((p) => { if (p.floor && p.floor !== "mall") return; const sp = p.spot; const c = sp ? [(sp.a[0] + sp.b[0] + sp.oa[0] + sp.ob[0]) / 4, (sp.a[1] + sp.b[1] + sp.oa[1] + sp.ob[1]) / 4] : [p.x, p.z]; const d = Math.hypot(c[0] - x, c[1] - z); if (d < bd) { bd = d; best = p; } });
   if (best) { mall.teleport(best.key); drawMap(); }
 });
 setInterval(() => { if (!$("p-map").hidden) drawMap(); }, 500);
 
-// ---- upstairs: lie down (upstairs only) + the radio bar (upstairs, walking or lying) ----
+// ---- lie down (upstairs only) + the radio bar (the whole mall: floor, rides, upstairs, garden) ----
 let playing = null;
-function syncMusic() { MallMusic.allow(!!(mall && mall.floor === "mall" && !mall.riding)); }
-function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; MallMusic.hold(false); }
-const radioPlaying = () => [...document.querySelectorAll("#stations audio")].some((a) => !a.paused && !a.ended);
-const musicCheck = () => setTimeout(() => MallMusic.hold(radioPlaying()), 0); // music pauses while a station plays, comes back when it stops
+function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; }
 function buildStations() {
   const box = $("stations"); box.innerHTML = "";
   (window.DESKS_MALL_STATIONS || []).forEach((st) => {
     const d = document.createElement("div"); d.className = "st";
     if (st.src) { d.innerHTML = "<b>" + esc(st.name) + "</b>"; const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = st.src;
-      au.addEventListener("play", () => { document.querySelectorAll("#stations audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; MallMusic.hold(true); });
-      ["pause", "ended", "error", "emptied"].forEach((t) => au.addEventListener(t, musicCheck)); d.appendChild(au); }
+      au.addEventListener("play", () => { document.querySelectorAll("#stations audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; });
+      d.appendChild(au); }
     else d.innerHTML = '<span class="nc"><b>' + esc(st.name) + "</b>: not connected yet</span>";
     box.appendChild(d);
   });
@@ -194,5 +200,23 @@ function buildStations() {
 buildStations();
 function radioOpen(on) { const r = $("p-listen"); r.classList.toggle("open", !!on); $("radio-bar").setAttribute("aria-expanded", String(!!on)); }
 $("radio-bar").onclick = () => radioOpen(!$("p-listen").classList.contains("open"));
-// Get up does NOT stop the radio (Bryan t1037u). Only leaving upstairs does.
+// Get up does NOT stop the radio (Bryan t1037u). Only leaving the mall page does.
+// Entering the mall starts LTBR Ambient (the station already in stations.js). If the browser blocks autoplay, it stays
+// the ready station and starts on the first tap / key. Leaving the page stops the radio.
+if (mall) {
+  $("p-listen").hidden = false;
+  const AUTO_SRC = "https://stream.ltbr.fm/ambient-nodj";
+  const auto = [...document.querySelectorAll("#stations audio")].find((a) => a.src === AUTO_SRC);
+  if (auto) {
+    auto.preload = "auto"; let tries = 0;
+    const kick = () => { if (playing || tries > 1) return; tries++; const p = auto.play(); if (p && p.catch) p.catch(() => {}); };
+    const once = () => { ["pointerdown", "keydown", "touchend"].forEach((t) => document.removeEventListener(t, once, true)); if (auto.paused && !playing) kick(); };
+    const p = auto.play(); tries = 1;
+    if (p && p.catch) p.catch(() => { ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, once, true)); });
+    window.__mallRadioAuto = auto; // local preview / screenshots only
+  }
+  addEventListener("pagehide", stopAudio);
+}
+$("sit-up").onclick = () => { if (mall) mall.getUp(); };
+$("to-exit").onclick = () => { if (!mall) return; mall.backToExit(); $("lie").textContent = "Lie down"; $("to-exit").hidden = true; };
 $("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lying); $("lie").textContent = on ? "Get up" : "Lie down"; };

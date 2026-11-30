@@ -7,7 +7,7 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 const ryFace = (nx, nz) => Math.atan2(nx, nz); // turns a group so its +z points along (nx, nz)
 
 export function startMall(root, opts) {
-  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {} } = opts;
+  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {}, onSit = () => {}, onFall = () => {} } = opts;
   root.innerHTML = ""; root.classList.add("mall3d");
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!opts.demo });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -16,12 +16,13 @@ export function startMall(root, opts) {
   const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 7000); cam.rotation.order = "YXZ";
 
   // ================= downstairs: the mall =================
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#dcd6c6"); scene.fog = new THREE.Fog("#dcd6c6", 18, 55);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#dcd6c6"); scene.fog = new THREE.Fog("#dcd6c6", 45, 140); // pushed back (was 18, 55) so the far shopfronts show from the hub
   scene.add(new THREE.HemisphereLight("#fff6e6", "#7d8a6e", 1.25)); { const s = new THREE.DirectionalLight("#fff1d6", 1.1); s.position.set(6, 10, 4); scene.add(s); } scene.add(new THREE.AmbientLight("#ffffff", 0.25));
   const K = makeKit(scene), { box, plane, wallSeg, floorPoly, lightPanel, door } = K;
   const W = L.buildWalk(R), geoms = W.geoms;
   const actions = []; // {x,z,r,label,run,floor}
-  const places = [];  // list + map: {key,label,group,x,z,yaw}
+  const places = [];  // list + map: {key,label,group,x,z,yaw,floor?}
+  const GARDEN_BACK = { x: 0, z: 0, yaw: 0 }; // where you come back in from the garden (in front of the garden doors)
   const segLen = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
@@ -29,18 +30,19 @@ export function startMall(root, opts) {
   floorPoly(L.hubPoly(), FLOOR.gallery);
   const rug = (x, z, r) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 48), K.mat(PAL.sage)); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.005, z); scene.add(m); };
   rug(0, 0, 3.2);
-  K.ceiling(-80, 80, -90, 60);
+  // vaulted ceiling at 20 ft (kit3d H): flat at H, with a shallow dome over the hub and over each circle
+  const ceilY = K.vaultCeiling(-80, 80, -90, 60, [{ x: 0, z: 0, r: 8.7, h: 2.4 }, ...L.CIRCLES.map(L.circleGeom).map((g) => ({ x: g.center[0], z: g.center[1], r: 11.2, h: 2.2 }))]);
   // hub walls
   const hp = L.hubPoly();
   for (let i = 0; i < 6; i++) {
     const a = hp[i], b = hp[(i + 1) % 6], Lh = segLen(a, b), ang = i * 60, gaps = [];
     const C = L.CIRCLES.find((c) => c.angle === ang);
-    if (C) gaps.push({ c: Lh / 2, w: C.corridorW });
+    if (C) gaps.push({ c: Lh / 2, w: C.corridorW, top: H }); // the ways into the circles: wide and open to the ceiling
     if (ang === L.ARCADE.angle) gaps.push({ c: Lh / 2, w: L.ARCADE.opening });
     if (ang === L.ESCALATOR.angle) gaps.push({ c: Lh / 2, w: L.ESCALATOR.opening });
     wallSeg(a[0], a[1], b[0], b[1], gaps);
   }
-  for (let x = -4; x <= 4; x += 4) for (let z = -4; z <= 4; z += 4) lightPanel(x, z, 1.4, 0.7);
+  for (let x = -4; x <= 4; x += 4) for (let z = -4; z <= 4; z += 4) lightPanel(x, z, 1.4, 0.7, 0, ceilY(x, z));
   // entrance face: three doors (Back to the Desks, Gremlin World, Employee office)
   {
     const f = L.hubFace(L.ENTRANCE.angle), m = lerp(f[0], f[1], 0.5), al = [(f[1][0] - f[0][0]) / segLen(...f), (f[1][1] - f[0][1]) / segLen(...f)], inward = [-m[0] / Math.hypot(...m), -m[1] / Math.hypot(...m)];
@@ -57,18 +59,32 @@ export function startMall(root, opts) {
   }
   places.push({ key: "hub", label: "Middle of the mall", group: "Mall", x: L.SPAWN.x, z: L.SPAWN.z, yaw: L.SPAWN.yaw });
 
-  // the three circles
-  const shopMeshes = new Map();
+  // the three circles: 30 mixed spots (no categories). Empty spots have a closed rolling gate.
+  const shopMeshes = new Map(), shut = new Set(geoms.flatMap((g) => g.shops.map((s) => s.id)));
+  const gateM = K.mat("#b9b4a6", { map: canvasTex(64, 256, (c, w, h) => { c.fillStyle = "#c4bfb1"; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 16) { c.fillStyle = "#8d8878"; c.fillRect(0, y, w, 3); c.fillStyle = "#dcd8cc"; c.fillRect(0, y + 3, w, 2); } }), roughness: 0.6, metalness: 0.15 });
+  // Two "coming soon" placeholders, each picked at random ONCE (Nov 30 2026) and hardcoded, both in the same circle.
+  // Exact lines from Bryan, nothing else.
+  const PLACEHOLDERS = {
+    "retail-5": ["FYZICAL", "Physical Therapy and Balance", "Hackettstown, New Jersey", "coming soon"], // Spot 15
+    "retail-4": ["Nature's Harvest", "Blairstown", "coming soon"],                                         // Spot 14
+  };
+  function comingSoonTex(lines) {
+    return canvasTex(760, 460, (c, w, h) => {
+      c.fillStyle = PAL.moss; c.fillRect(0, 0, w, h); c.strokeStyle = "#f3d98b"; c.lineWidth = 10; c.strokeRect(10, 10, w - 20, h - 20);
+      c.fillStyle = PAL.paper; c.textAlign = "center"; c.textBaseline = "middle";
+      const n = lines.length, sizes = lines.map((_, i) => (i === 0 ? 92 : i === n - 1 ? 50 : 46)), fonts = lines.map((_, i) => (i === 0 ? "bold " : i === n - 1 ? "italic " : "") + "%spx " + (i === 0 ? "Georgia, serif" : "system-ui, sans-serif"));
+      const total = sizes.reduce((a, b) => a + b * 1.35, 0); let y = h / 2 - total / 2;
+      lines.forEach((t, i) => { let fs = sizes[i]; c.font = fonts[i].replace("%s", fs); while (fs > 20 && c.measureText(t).width > w - 70) { fs -= 2; c.font = fonts[i].replace("%s", fs); }
+        y += sizes[i] * 0.675; if (i === n - 1) c.fillStyle = "#f3d98b"; c.fillText(t, w / 2, y); y += sizes[i] * 0.675; });
+    });
+  }
   geoms.forEach((g) => {
     const C = g.C, c = g.corr;
     floorPoly(g.inner, FLOOR.gallery); rug(g.center[0], g.center[1], 3.2);
     floorPoly([c.hubL, c.hubR, c.entR, c.entL], FLOOR.hall);
     wallSeg(c.hubL[0], c.hubL[1], c.entL[0], c.entL[1]); wallSeg(c.hubR[0], c.hubR[1], c.entR[0], c.entR[1]);
-    // circle name over its way in (Bryan's words: Contractors / Retail / Food)
-    { const e = lerp(c.entL, c.entR, 0.5), n = [g.center[0] - e[0], g.center[1] - e[1]], nl = Math.hypot(...n);
-      const gg = new THREE.Group(); gg.position.set(e[0] - n[0] / nl * 0.02, 0, e[1] - n[1] / nl * 0.02); gg.rotation.y = ryFace(-n[0] / nl, -n[1] / nl); scene.add(gg);
-      plane(plate(C.label, null), 1.8, 0.56, 0, 2.6, 0, 0, gg); }
-    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; lightPanel(g.center[0] + Math.cos(a) * 6.5, g.center[1] + Math.sin(a) * 6.5, 1.4, 0.7, -a); } lightPanel(g.center[0], g.center[1], 1.4, 0.7);
+    // (the Contractors / Retail / Food name plates over the ways in are gone: Bryan, Nov 30 2026)
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; const lx = g.center[0] + Math.cos(a) * 6.5, lz = g.center[1] + Math.sin(a) * 6.5; lightPanel(lx, lz, 1.4, 0.7, -a, ceilY(lx, lz)); } lightPanel(g.center[0], g.center[1], 1.4, 0.7, 0, ceilY(g.center[0], g.center[1]));
     g.shops.forEach((s, i) => {
       const k = i + 1, La = segLen(s.a, s.b);
       wallSeg(s.a[0], s.a[1], s.b[0], s.b[1], [{ c: La / 2, w: L.OPENING }]);   // shop front with its opening
@@ -84,8 +100,13 @@ export function startMall(root, opts) {
       // pictures on the back wall (up to five), facing into the shop
       const back = lerp(s.oa, s.ob, 0.5), bn = [cen[0] - back[0], cen[1] - back[1]], bl = Math.hypot(...bn);
       const wg = new THREE.Group(); wg.position.set(back[0] + bn[0] / bl * 0.08, 0, back[1] + bn[1] / bl * 0.08); wg.rotation.y = ryFace(bn[0] / bl, bn[1] / bl); scene.add(wg);
-      shopMeshes.set(s.id, { banner, wall: wg, wallLen: segLen(s.oa, s.ob) });
-      const lab = (window.DesksMall && window.DesksMall.spotLabel) ? window.DesksMall.spotLabel(s) : C.label + " spot " + s.n;
+      // closed rolling gate (Bryan: like a mall after closing). Down while the spot is empty; you can't walk in.
+      const gate = new THREE.Group(); gate.position.set(s.mid[0] + s.inward[0] * 0.07, 0, s.mid[1] + s.inward[1] * 0.07); gate.rotation.y = ryFace(s.inward[0], s.inward[1]); scene.add(gate);
+      box(0, 1.1, 0, L.OPENING, 2.2, 0.04, gateM, gate); box(0, 2.27, 0.02, L.OPENING + 0.1, 0.2, 0.22, K.mat(PAL.ink), gate); box(0, 0.05, 0.03, L.OPENING, 0.1, 0.06, K.mat(PAL.forest), gate);
+      box(0, 0.32, 0.05, 0.36, 0.06, 0.05, K.mat(PAL.ink), gate);
+      const ph = PLACEHOLDERS[s.id]; if (ph) plane(comingSoonTex(ph), 1.9, 1.15, 0, 1.35, 0.035, 0, gate);
+      shopMeshes.set(s.id, { banner, wall: wg, wallLen: segLen(s.oa, s.ob), gate });
+      const lab = (window.DesksMall && window.DesksMall.spotLabel) ? window.DesksMall.spotLabel(s) : "Spot " + s.num;
       places.push({ key: s.id, label: lab, group: C.label, x: s.front[0], z: s.front[1], yaw: yawTo(-s.inward[0], -s.inward[1]), spot: s });
       actions.push({ x: s.mid[0], z: s.mid[1], r: 3, floor: "mall", label: lab, info: true, spotId: s.id });
     });
@@ -115,7 +136,8 @@ export function startMall(root, opts) {
   // Escalator up (Bryan t1047u): solid (you can't walk through the steps or the sides), and walking onto the
   // bottom carries you up the actual steps. The steps and rails pulse gently, with a "radio upstairs" sign by them.
   const esc = sideRoom(L.ESCALATOR, "escalator", "Escalator");
-  const ESC = { u0: 2.2, u1: L.ESCALATOR.d - 0.3, rise: H - 0.35, half: 1.75, steps: 14 };
+  // Bigger escalator for the 20 ft ceiling: climbs H - 0.35 over an ~11.5 m run (about 27 degrees), wider steps.
+  const ESC = { u0: 2.2, u1: L.ESCALATOR.d - 0.3, rise: H - 0.35, half: L.ESCALATOR.w / 2 - 0.45, steps: 30, stepW: 1.9, rail: 1.05 };
   const escUV = (x, z) => { const dx = x - esc.mid[0], dz = z - esc.mid[1]; return [dx * esc.out[0] + dz * esc.out[1], dx * esc.side[0] + dz * esc.side[1]]; };
   const escFeet = (u) => Math.max(0, Math.min(1, (u - ESC.u0) / (ESC.u1 - ESC.u0))) * ESC.rise + (u >= ESC.u0 - 0.01 ? 0.16 : 0);
   const escSolid = (x, z) => { const [u, v] = escUV(x, z); return u > ESC.u0 - 0.3 && Math.abs(v) < ESC.half; };
@@ -125,8 +147,8 @@ export function startMall(root, opts) {
     const railM = new THREE.MeshStandardMaterial({ color: PAL.forest, roughness: 0.85, metalness: 0, emissive: "#f3d98b", emissiveIntensity: 0 });
     escGlow.push(...stepM, railM);
     for (let i = 0; i < steps; i++) { const t = i / steps, u = u0 + (u1 - u0) * t, p = r.at(u, 0), y = ESC.rise * t;
-      const st = box(p[0], y + 0.08, p[1], 1.6, 0.16, (u1 - u0) / steps + 0.02, stepM[i % 2]); st.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; }
-    [-0.95, 0.95].forEach((v) => { const a = r.at(u0, v), b = r.at(u1, v), m = lerp(a, b, 0.5), len = segLen(a, b), rise = ESC.rise;
+      const st = box(p[0], y + 0.08, p[1], ESC.stepW, 0.16, (u1 - u0) / steps + 0.02, stepM[i % 2]); st.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; }
+    [-ESC.rail, ESC.rail].forEach((v) => { const a = r.at(u0, v), b = r.at(u1, v), m = lerp(a, b, 0.5), len = segLen(a, b), rise = ESC.rise;
       const rail = box(m[0], rise / 2 + 0.9, m[1], 0.12, 0.12, Math.hypot(len, rise), railM); rail.rotation.order = "YXZ"; rail.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; rail.rotation.x = Math.atan2(rise, len); });
     // the little "radio upstairs" sign, same plate style as the other signs, with an arrow pointing up the escalator
     const signTex = canvasTex(512, 220, (c, w, h) => { c.fillStyle = PAL.moss; c.fillRect(0, 0, w, h); c.strokeStyle = "#f3d98b"; c.lineWidth = 8; c.strokeRect(8, 8, w - 16, h - 16);
@@ -140,11 +162,43 @@ export function startMall(root, opts) {
     places.push({ key: "escalator", label: "Escalator (to upstairs)", group: "Mall", x: at[0], z: at[1], yaw: yawTo(r.out[0], r.out[1]) });
   }
 
+  // ================= stage + big screen + benches (Bryan, Nov 30 2026) =================
+  // 20 ft x 10 ft stage in the middle of the hub, facing the entrance doors (+z). The big screen is BLANK.
+  const ST = L.STAGE, stZ0 = ST.z - ST.d / 2, stZ1 = ST.z + ST.d / 2;
+  box(ST.x, ST.h / 2, ST.z, ST.w, ST.h, ST.d, K.mat(PAL.wood));
+  box(ST.x, ST.h + 0.02, ST.z, ST.w + 0.04, 0.04, ST.d + 0.04, K.mat(PAL.oak, { roughness: 0.6 }));
+  box(ST.x, ST.h / 2, stZ1 + 0.012, ST.w + 0.01, ST.h - 0.08, 0.02, K.mat(PAL.forest));
+  const SCR = { w: 5.6, h: 3.15, bottom: 2.4, z: stZ0 + 0.35 }; SCR.y = SCR.bottom + SCR.h / 2;
+  [-1, 1].forEach((k) => box(ST.x + k * (SCR.w / 2 - 0.4), (ST.h + SCR.bottom) / 2, SCR.z - 0.1, 0.14, SCR.bottom - ST.h, 0.14, K.mat(PAL.ink)));
+  box(ST.x, SCR.y, SCR.z, SCR.w + 0.2, SCR.h + 0.2, 0.12, K.mat(PAL.ink));
+  box(ST.x, SCR.y, SCR.z + 0.065, SCR.w, SCR.h, 0.01, K.mat("#0b0d0b", { roughness: 0.3 })); // blank screen
+  const benchMeshes = [], benchM = K.mat(PAL.oak, { roughness: 0.6 });
+  L.BENCHES.forEach((b) => { const cx = (b.x0 + b.x1) / 2, len = b.x1 - b.x0;
+    const seat = box(cx, 0.45, b.z, len, 0.07, 0.42, benchM), back = box(cx, 0.8, b.z + 0.19, len, 0.36, 0.05, benchM);
+    [b.x0 + 0.15, cx, b.x1 - 0.15].forEach((x) => box(x, 0.21, b.z, 0.08, 0.42, 0.36, K.mat(PAL.forest)));
+    seat.userData.bench = b; back.userData.bench = b; benchMeshes.push(seat, back); });
+  const benchSolid = (x, z) => L.BENCHES.some((b) => x > b.x0 - R && x < b.x1 + R && Math.abs(z - b.z) < 0.25 + R);
+  const stageSolid = (x, z) => Math.abs(x - ST.x) < ST.w / 2 + R && z > stZ0 - R && z < stZ1 + R;
+  // anyone can sit, any time: no seat count, no "full"
+  actions.push({ x: 0, z: 1.9, r: 4.6, floor: "mall", label: "Sit down", sit: true, run: () => sit() });
+
+  // ================= garden doors: left of the escalator as you face it from the middle of the mall =================
+  { const r = L.roomOff(L.ESCALATOR), inward = [-r.out[0], -r.out[1]], o = L.GARDEN_DOORS.offset;
+    const c = [r.mid[0] + r.side[0] * o, r.mid[1] + r.side[1] * o];
+    [-0.6, 0.6].forEach((dv, i) => { const g = door(c[0] + r.side[0] * dv + inward[0] * 0.07, c[1] + r.side[1] * dv + inward[1] * 0.07, ryFace(...inward), false, "Garden", null); g.remove(g.children[g.children.length - 1]); });
+    const pg = new THREE.Group(); pg.position.set(c[0] + inward[0] * 0.08, 0, c[1] + inward[1] * 0.08); pg.rotation.y = ryFace(...inward); scene.add(pg); plane(plate("Garden", null), 1.4, 0.44, 0, 2.6, 0, 0, pg);
+    const at = [c[0] + inward[0] * 1.6, c[1] + inward[1] * 1.6];
+    actions.push({ x: at[0], z: at[1], r: 1.8, floor: "mall", label: "Go out to the garden", run: () => goGarden() });
+    GARDEN_BACK.x = at[0]; GARDEN_BACK.z = at[1]; GARDEN_BACK.yaw = yawTo(inward[0], inward[1]);
+  }
+
   // ================= upstairs: white disc under a blue sky =================
   const up = new THREE.Scene(); up.add(new THREE.HemisphereLight("#ffffff", "#c9d6e6", 1.3)); up.add(new THREE.AmbientLight("#ffffff", 0.35));
   const KU = makeKit(up);
-  const DISC = 2400; // walking pace ~3 m/s: about 13 minutes from the exit to the edge in any direction
-  { const d = new THREE.Mesh(new THREE.CircleGeometry(DISC, 160), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false })); d.rotation.x = -Math.PI / 2; up.add(d); }
+  const DISC = 1500; // Bryan: the edge is at 1,500 m (was 2,400). Walk off it and you fall.
+  { const d = new THREE.Mesh(new THREE.CircleGeometry(DISC, 256), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false, side: THREE.DoubleSide })); d.rotation.x = -Math.PI / 2; up.add(d);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(DISC, DISC * 0.985, 60, 256, 1, true), new THREE.MeshStandardMaterial({ color: "#d9d3c4", roughness: 0.95, side: THREE.DoubleSide })); rim.position.y = -30.02; up.add(rim);
+    const bot = new THREE.Mesh(new THREE.CircleGeometry(DISC * 0.985, 256), new THREE.MeshStandardMaterial({ color: "#cfc8b8", roughness: 0.95, side: THREE.DoubleSide })); bot.rotation.x = -Math.PI / 2; bot.position.y = -60; up.add(bot); }
   const skyU = { uRot: { value: 0 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: skyU,
     vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
@@ -166,6 +220,86 @@ export function startMall(root, opts) {
     spr.scale.set(0.09, 0.034, 1); spr.position.set(0, 7, -1.9); spr.renderOrder = 10; up.add(spr); }
   // the top of the escalator upstairs (the dark landing in front of the EXIT): walking onto it carries you back down
   const UPTOP = { x: 1.0, z0: -0.3, z1: 0.55 };
+
+  // ---- the rings (Bryan): giant rings you walk through, each a boundary line around the EXIT with its phrase repeating ----
+  function bandTex(text) {
+    const ch = 192, gap = 360, m = document.createElement("canvas").getContext("2d"); let fs = 118; m.font = `bold ${fs}px Georgia, serif`; let tw = m.measureText(text).width;
+    if (tw > 4096 - gap) { fs = Math.floor(fs * (4096 - gap) / tw); m.font = `bold ${fs}px Georgia, serif`; tw = m.measureText(text).width; }
+    const cw = Math.ceil(tw + gap), cv = document.createElement("canvas"); cv.width = cw; cv.height = ch; const c = cv.getContext("2d");
+    c.fillStyle = "rgba(241,237,226,0.94)"; c.fillRect(0, 0, cw, ch); c.fillStyle = PAL.forest; c.fillRect(0, 0, cw, 12); c.fillRect(0, ch - 12, cw, 12);
+    c.fillStyle = PAL.ink; c.font = `bold ${fs}px Georgia, serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(text, cw / 2, ch / 2 + 4);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return { t, aspect: cw / ch };
+  }
+  function ringBand(r, text, y0 = 0.9, hh = 1.5) {
+    const { t, aspect } = bandTex(text), n = Math.max(3, Math.round((2 * Math.PI * r) / (hh * aspect))), seg = Math.min(1024, Math.max(128, n * 6));
+    const geo = new THREE.CylinderGeometry(r, r, hh, seg, 1, true);
+    [[THREE.FrontSide, n], [THREE.BackSide, -n]].forEach(([side, rep]) => { const tx = t.clone(); tx.wrapS = THREE.RepeatWrapping; tx.repeat.set(rep, 1); tx.needsUpdate = true;
+      const mm = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tx, side, transparent: true, depthWrite: false, toneMapped: false })); mm.position.y = y0 + hh / 2; up.add(mm); });
+    const line = new THREE.Mesh(new THREE.RingGeometry(r - 0.15, r + 0.15, seg), new THREE.MeshBasicMaterial({ color: PAL.forest, toneMapped: false })); line.rotation.x = -Math.PI / 2; line.position.y = 0.01; up.add(line);
+  }
+  const RINGS = [
+    [50, "Wow, you're still going."],
+    [100, "Cool, what you looking for?"],
+    [150, "You must really think there's something out here."],
+    [200, "Maybe a little further."],
+    [300, "Okay, you're dedicated. Just keep going. Let's see how far this goes."],
+    [500, "Okay, you're dedicated or you're retarded."],
+  ];
+  RINGS.forEach(([r, t]) => ringBand(r, t));
+  ringBand(DISC - 4, "Jump. See what happens."); // along the whole edge
+  // ---- one little sleeping bag (lie down on it with the usual Lie down) and one little house you can go inside ----
+  const BAG = { x: 7, z: 16, yaw: 0 };
+  { const g = new THREE.Group(); g.position.set(BAG.x, 0, BAG.z); up.add(g);
+    KU.box(0, 0.07, 0, 0.85, 0.14, 2.0, KU.mat(PAL.forest), g); KU.box(0, 0.15, 0.35, 0.8, 0.04, 1.2, KU.mat(PAL.sage), g); KU.box(0, 0.19, -0.72, 0.6, 0.12, 0.34, KU.mat(PAL.paper), g); }
+  const HOUSE = { x: -12, z: 18, w: 3.6, d: 3.6, h: 2.5, door: 1.1 }; // door faces the EXIT (-z)
+  const houseWalls = [];
+  { const { x, z, w, d, h } = HOUSE, x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, t = 0.15, wallC = KU.mat(PAL.cream), trim = KU.mat(PAL.forest);
+    const seg = (ax, az, bx, bz) => { houseWalls.push([ax, az, bx, bz]); const L2 = Math.hypot(bx - ax, bz - az); const bx_ = KU.box((ax + bx) / 2, h / 2, (az + bz) / 2, L2, h, t, wallC); bx_.rotation.y = -Math.atan2(bz - az, bx - ax);
+      const tr = KU.box((ax + bx) / 2, 0.06, (az + bz) / 2, L2, 0.12, t + 0.03, trim); tr.rotation.y = bx_.rotation.y; };
+    seg(x0, z0, x - HOUSE.door / 2, z0); seg(x + HOUSE.door / 2, z0, x1, z0); seg(x1, z0, x1, z1); seg(x1, z1, x0, z1); seg(x0, z1, x0, z0);
+    KU.box(x, h - 0.2, z0, HOUSE.door, 0.4, t, wallC); // over the door
+    KU.box(x, 0.02, z, w - 0.1, 0.04, d - 0.1, KU.mat(FLOOR.room));
+    const rise = 1.0, half = w / 2 + 0.25, slope = Math.hypot(half, rise), ang = Math.atan2(rise, half);
+    [-1, 1].forEach((k) => { const r = KU.box(x + k * half / 2, h + rise / 2, z, slope, 0.1, d + 0.4, KU.mat(PAL.clay)); r.rotation.z = -k * ang; });
+    [z0, z1].forEach((zz) => { const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, rise)]);
+      const gab = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: PAL.cream, roughness: 0.85, side: THREE.DoubleSide })); gab.position.set(x, h, zz); up.add(gab); }); }
+  const segDist = (px, pz, [ax, az, bx, bz]) => { const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez, k = Math.max(0, Math.min(1, ((px - ax) * ex + (pz - az) * ez) / L2)); return Math.hypot(px - ax - ex * k, pz - az - ez * k); };
+  const houseSolid = (x, z) => Math.abs(x - HOUSE.x) < 4 && Math.abs(z - HOUSE.z) < 4 && houseWalls.some((w) => segDist(x, z, w) < 0.075 + R);
+
+  // ================= the garden: outdoors, a farmer's-market kind of space (Bryan, Nov 30 2026) =================
+  const garden = new THREE.Scene(); garden.fog = new THREE.Fog("#cfe0ef", 80, 300);
+  garden.add(new THREE.HemisphereLight("#ffffff", "#7d8a6e", 1.2)); { const s2 = new THREE.DirectionalLight("#fff1d6", 1.2); s2.position.set(-20, 30, 10); garden.add(s2); } garden.add(new THREE.AmbientLight("#ffffff", 0.2));
+  const KG = makeKit(garden);
+  { const gr = new THREE.Mesh(new THREE.CircleGeometry(400, 96), KG.mat(FLOOR.hall, { roughness: 1 })); gr.rotation.x = -Math.PI / 2; garden.add(gr); }
+  const skyG = new THREE.Mesh(sky.geometry, sky.material); skyG.renderOrder = -1; garden.add(skyG);
+  const GZ = 2; // the outside wall of the mall, behind you as you walk out
+  KG.wallSeg(-40, GZ, 40, GZ);
+  [-0.6, 0.6].forEach((dx) => { const g = KG.door(dx, GZ - 0.07, ryFace(0, -1), false, "The mall", null); g.remove(g.children[g.children.length - 1]); });
+  { const pg = new THREE.Group(); pg.position.set(0, 0, GZ - 0.08); pg.rotation.y = ryFace(0, -1); garden.add(pg); KG.plane(plate("The mall", null), 1.4, 0.44, 0, 2.6, 0, 0, pg); }
+  const GARDEN_IN = { x: 0, z: -1.6, yaw: 0 };
+  actions.push({ x: 0, z: GZ - 1.3, r: 1.5, floor: "garden", label: "Back into the mall", run: () => leaveGarden() });
+  places.push({ key: "garden", label: "Garden", group: "Mall", floor: "garden", x: GARDEN_IN.x, z: GARDEN_IN.z, yaw: GARDEN_IN.yaw });
+  function farmSign(text) { return canvasTex(1024, 200, (c, w, h) => { c.fillStyle = PAL.moss; c.fillRect(0, 0, w, h); c.strokeStyle = "#f3d98b"; c.lineWidth = 8; c.strokeRect(8, 8, w - 16, h - 16);
+    let fs = 110; c.font = `bold ${fs}px Georgia, serif`; while (c.measureText(text).width > w - 80) { fs -= 4; c.font = `bold ${fs}px Georgia, serif`; }
+    c.fillStyle = PAL.paper; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(text, w / 2, h / 2 + 4); }); }
+  // exactly three standard tan canopy tents (10 x 10 ft), each with an empty stand and a big name sign
+  const TENTS = [{ name: "Ethos Farm", x: -6.5, z: -12 }, { name: "Vienna Hill Farm", x: 0, z: -12 }, { name: "Well Sweep Herb Farm", x: 6.5, z: -12 }];
+  const TS = 3.05, tan = KG.mat("#d2b48c"), tan2 = KG.mat("#c4a57a"), pole = KG.mat("#8d8878", { metalness: 0.3, roughness: 0.5 });
+  const gardenSolids = [];
+  TENTS.forEach((t) => { const hs = TS / 2;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => { KG.box(t.x + a * (hs - 0.04), 1.15, t.z + b * (hs - 0.04), 0.06, 2.3, 0.06, pole); gardenSolids.push([t.x + a * (hs - 0.04), t.z + b * (hs - 0.04), 0.03, 0.03]); });
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(hs * Math.SQRT2, 0.9, 4, 1), tan); roof.rotation.y = Math.PI / 4; roof.position.set(t.x, 2.3 + 0.45, t.z); garden.add(roof);
+    [[0, -hs, 0], [0, hs, 0], [-hs, 0, 1], [hs, 0, 1]].forEach(([dx, dz, rot]) => { const v = KG.box(t.x + dx, 2.18, t.z + dz, TS, 0.25, 0.02, tan2); if (rot) v.rotation.y = Math.PI / 2; });
+    // the stand: a plain table at the front of the tent, nothing on it
+    const sz = t.z + 0.75; KG.box(t.x, 0.88, sz, 2.2, 0.06, 0.7, KG.mat(PAL.oak, { roughness: 0.6 }));
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => KG.box(t.x + a * 1.02, 0.43, sz + b * 0.28, 0.05, 0.86, 0.05, KG.mat(PAL.wood)));
+    KG.box(t.x, 0.5, sz + 0.34, 2.18, 0.7, 0.02, KG.mat(PAL.forest));
+    gardenSolids.push([t.x, sz, 1.1, 0.35]);
+    // the big name sign along the front of the canopy
+    const sg = new THREE.Group(); sg.position.set(t.x, 0, t.z + hs + 0.03); garden.add(sg); KG.plane(farmSign(t.name), 2.95, 0.58, 0, 2.62, 0, 0, sg);
+    KG.box(0, 2.62, -0.02, 3.0, 0.62, 0.02, KG.mat(PAL.ink), sg);
+  });
+  const gardenWalk = (x, z) => Math.abs(x) < 38 && z < GZ - 0.4 && z > -45 && !gardenSolids.some(([cx, cz, hx, hz]) => Math.abs(x - cx) < hx + R && Math.abs(z - cz) < hz + R);
 
   // ================= people and NPC walkers (GH sprites + station space worms) =================
   const GH = window.GHSprites, CW = 96, CH = 112, OY = 108, MPX = 0.03;
@@ -190,11 +324,13 @@ export function startMall(root, opts) {
   }
   // walking routes (shared by the NPC walkers and the example walkers). No antics, just walking.
   const rnd = (a, b) => a + Math.random() * (b - a);
-  function routeTo(g) { const s = g.shops[Math.floor(Math.random() * g.shops.length)], c = g.corr;
-    return [[0, 0], lerp(c.hubL, c.hubR, 0.5), lerp(c.entL, c.entR, 0.5), g.center, s.front, g.center, lerp(c.entL, c.entR, 0.5), lerp(c.hubL, c.hubR, 0.5)]; }
+  // walkers go round the stage and benches: along the open strip in front of the stage (z -0.6), then out to a circle
+  function routeTo(g) { const s = g.shops[Math.floor(Math.random() * g.shops.length)], c = g.corr, hm = lerp(c.hubL, c.hubR, 0.5), em = lerp(c.entL, c.entR, 0.5);
+    const sg = g.C.angle === 0 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(hm[0]), wp = [sg * 6, -0.6], via = g.C.angle === 0 ? [sg * 5, -6] : lerp(wp, hm, 0.5);
+    return [wp, via, hm, em, g.center, s.front, g.center, em, hm, via, wp]; }
   function wanderer(key, sprite, name) { const g = geoms[Math.floor(Math.random() * geoms.length)]; const route = routeTo(g); return { key, sprite, name, x: route[0][0] + rnd(-2, 2), z: route[0][1] + rnd(-2, 2), route, i: 1, wait: rnd(0, 3) }; }
   // NPC walkers start spread out: each in its own circle, part-way along its route (not piled at the hub spawn)
-  function spreadWanderer(key, sprite, gi, leg) { const g = geoms[gi % geoms.length]; const route = routeTo(g); const i = leg, f = rnd(0.2, 0.8);
+  function spreadWanderer(key, sprite, gi, leg) { leg += 1; const g = geoms[gi % geoms.length]; const route = routeTo(g); const i = leg, f = rnd(0.2, 0.8);
     const a = route[i - 1], b = route[i]; return { key, sprite, name: null, x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, route, i, wait: rnd(0, 2) }; }
   // Unlabeled NPC walkers (Bryan t1035u-t1036u). They only walk: no names, no click, no story. NOT people: never in the online count.
   // 3 existing GH fighter avatars + 3 friendly space worms copied from the space station game (2 purple worm, 1 orange spitworm).
@@ -208,20 +344,29 @@ export function startMall(root, opts) {
   function stepMover(m, dt) {
     if (m.wait > 0) { m.wait -= dt; m.moving = false; return; }
     const tgt = m.route[m.i], dx = tgt[0] - m.x, dz = tgt[1] - m.z, d = Math.hypot(dx, dz), sp = 1.3 * dt;
-    if (d < sp) { m.x = tgt[0]; m.z = tgt[1]; m.i++; if (m.i >= m.route.length) { const g = geoms[Math.floor(Math.random() * geoms.length)]; m.route = routeTo(g); m.i = 1; m.wait = rnd(1, 4); } else if (m.i === 5) m.wait = rnd(2, 6); }
+    if (d < sp) { m.x = tgt[0]; m.z = tgt[1]; m.i++; if (m.i >= m.route.length) { const g = geoms[Math.floor(Math.random() * geoms.length)]; m.route = routeTo(g); m.i = 0; m.wait = rnd(1, 4); } else if (m.i === 6) m.wait = rnd(2, 6); }
     else { m.x += dx / d * sp; m.z += dz / d * sp; } m.moving = d >= sp;
   }
 
   // ================= you =================
   let floor = "mall", yaw = L.SPAWN.yaw, pitch = 0, pos = new THREE.Vector3(L.SPAWN.x, EYE, L.SPAWN.z), lying = false, ride = null, avatar = opts.avatar || (ids[0] || null);
-  let downPos = null, feetY = 0, camMode = "first";
+  let downPos = null, feetY = 0, camMode = "first", sitting = null, fall = null;
   const WALK = 2.4; // full pull of the stick / a held key. The office walks at 2.6; the mall was 3.1 (Bryan t1044u: too fast)
   const keys = new Set(), padMove = { f: 0, s: 0, t: 0 }, vel = { f: 0, s: 0 };
-  function walkable(x, z) { return floor === "up" ? Math.hypot(x, z) < DISC - 2 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) : W.walkable([x, z]) && !escSolid(x, z); }
+  function walkable(x, z) {
+    if (floor === "up") return Math.hypot(x, z) < DISC + 1 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) && !houseSolid(x, z); // past DISC you fall
+    if (floor === "garden") return gardenWalk(x, z);
+    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z);
+  }
   addEventListener("keydown", (e) => { if (/input|textarea|select/i.test(document.activeElement?.tagName || "")) return; keys.add(e.key.toLowerCase()); if (e.key === "Enter" || e.key === "e") doAction(); });
   addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
   let drag = null; const cv = renderer.domElement;
-  cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  let tap = null; const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  // tap / click a bench to sit on it (anyone, any time)
+  cv.addEventListener("pointerup", (e) => { const t = tap; tap = null; if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || floor !== "mall" || ride || sitting) return;
+    const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+    const hit = ray.intersectObjects(benchMeshes, false)[0]; if (hit && hit.distance < 14) sit(hit.object.userData.bench, hit.point.x); });
   cv.addEventListener("pointermove", (e) => { if (!drag) return; yaw -= (e.clientX - drag.x) * 0.005; pitch = Math.max(-1.2, Math.min(lying ? 1.5 : 1.2, pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener("pointerup", () => { drag = null; }); cv.addEventListener("pointercancel", () => { drag = null; });
 
@@ -229,14 +374,15 @@ export function startMall(root, opts) {
   function doAction() { const a = nearList.find((x) => x.run && !x.disabled); if (a) a.run(); }
   // Escalator rides: you move along the real steps (no fade). Each ride is a list of legs {d: seconds, a: [x,z,feet], b: [x,z,feet], floor, yaw, pitch}.
   const smooth = (k) => k * k * (3 - 2 * k);
-  const SWAP_U = ESC.u0 + ((1.25 - 0.16) / ESC.rise) * (ESC.u1 - ESC.u0); // under the mall ceiling: here the stairs hand over to upstairs
+  // where the stairs hand over to upstairs: recalculated for the 20 ft ceiling so your eye (feet + EYE) is still 0.5 m under it
+  const SWAP_FEET = H - EYE - 0.5, SWAP_U = ESC.u0 + ((SWAP_FEET - 0.16) / ESC.rise) * (ESC.u1 - ESC.u0);
   function setRide(r) { const was = !!ride; ride = r; if (!!ride !== was) onRide(!!ride); }
   function goUp() {
     if (ride || floor !== "mall") return; downPos = { x: pos.x, z: pos.z, yaw };
     const r = esc, yawOut = yawTo(r.out[0], r.out[1]), A = r.at(ESC.u0 - 0.15, 0), B = r.at(SWAP_U, 0);
     setRide({ t: 0, i: 0, legs: [
       { d: 0.45, a: [pos.x, pos.z, 0], b: [A[0], A[1], 0], floor: "mall", yaw: yawOut, pitch: 0.12 },
-      { d: 2.4, a: [A[0], A[1], 0], b: [B[0], B[1], escFeet(SWAP_U)], floor: "mall", yaw: yawOut, pitch: 0.22 },
+      { d: 4.6, a: [A[0], A[1], 0], b: [B[0], B[1], escFeet(SWAP_U)], floor: "mall", yaw: yawOut, pitch: 0.22 },
       { d: 1.0, a: [0, -0.35, -1.15], b: [0, 0.55, 0], floor: "up", yaw: yawTo(0, 1), pitch: 0.12 },
       { d: 0.9, a: [0, 0.55, 0], b: [0, 3, 0], floor: "up", yaw: yawTo(0, 1), pitch: 0.05 },
     ] });
@@ -247,7 +393,7 @@ export function startMall(root, opts) {
     setRide({ t: 0, i: 0, legs: [
       { d: 0.4, a: [pos.x, pos.z, 0], b: [0, 0.3, 0], floor: "up", yaw: yawTo(0, -1), pitch: -0.1 },
       { d: 1.0, a: [0, 0.3, 0], b: [0, -0.35, -1.15], floor: "up", yaw: yawTo(0, -1), pitch: -0.2 },
-      { d: 2.4, a: [B[0], B[1], escFeet(SWAP_U)], b: [A[0], A[1], 0], floor: "mall", yaw: yawIn, pitch: -0.45 },
+      { d: 4.6, a: [B[0], B[1], escFeet(SWAP_U)], b: [A[0], A[1], 0], floor: "mall", yaw: yawIn, pitch: -0.45 },
       { d: 0.5, a: [A[0], A[1], 0], b: [C[0], C[1], 0], floor: "mall", yaw: yawIn, pitch: 0 },
     ] });
   }
@@ -259,17 +405,44 @@ export function startMall(root, opts) {
     if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { setRide(null); feetY = 0; } }
   }
   function teleport(key) {
-    const p = places.find((q) => q.key === key); if (!p) return false; setRide(null); feetY = 0;
-    if (floor !== "mall") { floor = "mall"; lying = false; onFloor(floor); }
+    const p = places.find((q) => q.key === key); if (!p || fall) return false; setRide(null); feetY = 0; standUp();
+    const fl = p.floor || "mall"; if (floor !== fl) { floor = fl; lying = false; onFloor(floor); }
     pos.set(p.x, EYE, p.z); yaw = p.yaw; pitch = 0; return true;
   }
-  function lieDown(on) { if (floor !== "up" || ride) return lying; lying = !!on; if (lying) { pitch = 1.35; } else { pitch = 0.05; } return lying; }
+  function lieDown(on) { if (floor !== "up" || ride || fall) return lying; lying = !!on;
+    if (lying) { if (Math.hypot(pos.x - BAG.x, pos.z - BAG.z) < 2.5) { pos.x = BAG.x; pos.z = BAG.z - 0.55; yaw = BAG.yaw; } pitch = 1.35; } else { pitch = 0.05; } return lying; } // on the sleeping bag if you're by it
+  // sit on a bench: no seat count, never "full". The view zooms in on the stage. Get up puts you back in the row.
+  function sit(b, hx) {
+    if (floor !== "mall" || ride || sitting) return;
+    if (!b) b = L.BENCHES.map((q) => ({ q, d: Math.abs(pos.z - q.z) + Math.max(0, q.x0 - pos.x, pos.x - q.x1) })).sort((a, c) => a.d - c.d)[0].q;
+    sitting = b; pos.x = Math.max(b.x0 + 0.3, Math.min(b.x1 - 0.3, hx != null ? hx : pos.x)); pos.z = b.z; vel.f = vel.s = 0;
+    const dx = ST.x - pos.x, dz = SCR.z - pos.z; yaw = yawTo(dx, dz); pitch = Math.atan2(SCR.y - 1.2, Math.hypot(dx, dz)); onSit(true);
+  }
+  function standUp() { if (!sitting) return; const b = sitting; sitting = null; pos.z = b.z - 0.75; if (!walkable(pos.x, pos.z)) { pos.x = L.SPAWN.x; pos.z = L.SPAWN.z; } pitch = 0; onSit(false); }
+  // garden doors
+  function goGarden() { if (floor !== "mall" || ride) return; standUp(); floor = "garden"; onFloor(floor); pos.x = GARDEN_IN.x; pos.z = GARDEN_IN.z; yaw = GARDEN_IN.yaw; pitch = 0; }
+  function leaveGarden() { if (floor !== "garden") return; floor = "mall"; onFloor(floor); pos.x = GARDEN_BACK.x; pos.z = GARDEN_BACK.z; yaw = GARDEN_BACK.yaw; pitch = 0; }
+  // upstairs: back to the EXIT (shown past 150 m)
+  function backToExit() { if (floor !== "up" || ride || fall) return; lying = false; pos.x = 0; pos.z = 3; yaw = yawTo(0, -1); pitch = 0.05; }
+  // walk off the edge: about 20 s of falling, then you land at the start of the mall floor by the entrance doors
+  const FALL_S = 20;
+  function startFall() { if (fall || floor !== "up") return; lying = false; const d = Math.hypot(pos.x, pos.z) || 1; fall = { t: 0, dx: pos.x / d, dz: pos.z / d, v: 0, y: 0 }; onFall(true); }
+  function fallStep(dt) {
+    fall.t += dt; fall.v = Math.min(fall.v + 9.8 * dt, 30); fall.y -= fall.v * dt; const hs = 10;
+    pos.x += fall.dx * hs * dt; pos.z += fall.dz * hs * dt; feetY = fall.y;
+    const ty = yawTo(-fall.dx, -fall.dz); let dy = ty - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const k = Math.min(1, fall.t / 2.5);
+    const out = Math.max(1, Math.hypot(pos.x, pos.z) - DISC), aim = Math.min(1.15, Math.atan2(-fall.y, out)); // watch the edge go up away from you
+    yaw += dy * Math.min(1, dt * 1.2 * k); pitch += (aim * k - pitch) * Math.min(1, dt * 1.5);
+    if (fall.t >= FALL_S) land();
+  }
+  function land() { fall = null; feetY = 0; lying = false; onFall(false); floor = "mall"; pos.set(L.SPAWN.x, EYE, L.SPAWN.z); yaw = L.SPAWN.yaw; pitch = 0; onFloor(floor); }
 
   // banners + shop pictures, refreshed when the page has shop data
   const loader = new THREE.TextureLoader();
   function applyShops() {
     spots.forEach((sp) => {
       const m = shopMeshes.get(sp.id); if (!m) return; const look = sp.owner ? shopLook(sp) : null;
+      m.gate.visible = !sp.owner; if (sp.owner) shut.delete(sp.id); else shut.add(sp.id); // empty spot: gate down, can't walk in
       while (m.wall.children.length) m.wall.remove(m.wall.children[0]);
       if (!look) { m.banner.material.map = plate("", null); m.banner.material.needsUpdate = true; return; }
       if (look.bannerImg) loader.load(look.bannerImg, (t) => { t.colorSpace = THREE.SRGBColorSpace; m.banner.material.map = t; m.banner.material.needsUpdate = true; });
@@ -289,8 +462,9 @@ export function startMall(root, opts) {
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
     if (ride) rideStep(dt);
+    if (fall) fallStep(dt);
     let wantF = 0, wantS = 0;
-    if (!lying && !ride) {
+    if (!lying && !ride && !sitting && !fall) {
       let f = padMove.f, s = padMove.s, t = padMove.t;
       if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a")) s -= 1; if (keys.has("d")) s += 1; if (keys.has("arrowleft") || keys.has("q")) t += 1; if (keys.has("arrowright")) t -= 1;
@@ -299,19 +473,21 @@ export function startMall(root, opts) {
     }
     // ease into and out of walking so a push never jerks you off (resistance, Bryan t1044u)
     const ea = Math.min(1, dt * ((Math.abs(wantF) + Math.abs(wantS)) > 0.01 ? 5 : 9)); vel.f += (wantF - vel.f) * ea; vel.s += (wantS - vel.s) * ea;
-    if (ride || lying) { vel.f = 0; vel.s = 0; }
+    if (ride || lying || sitting || fall) { vel.f = 0; vel.s = 0; }
     if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const mx = (fx * vel.f + rx * vel.s), mz = (fz * vel.f + rz * vel.s);
       const nx = pos.x + mx * sp, nz = pos.z + mz * sp;
       if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
       // walking onto the bottom of the escalator carries you up; onto the top (upstairs) carries you down
-      if (!ride && (Math.abs(wantF) + Math.abs(wantS)) > 0.05) {
+      if (floor === "up" && !ride && Math.hypot(pos.x, pos.z) > DISC) startFall();
+      if (!ride && !fall && floor !== "garden" && (Math.abs(wantF) + Math.abs(wantS)) > 0.05) {
         if (floor === "mall") { const [u, v] = escUV(pos.x, pos.z), du = mx * esc.out[0] + mz * esc.out[1]; if (u > ESC.u0 - 0.75 && Math.abs(v) < 0.85 && du > 0.05) goUp(); }
         else if (Math.abs(pos.x) < UPTOP.x && pos.z > UPTOP.z0 && pos.z < UPTOP.z1 && mz < -0.05) goDown();
       }
     }
-    const eye = lying ? 0.28 : EYE; if (ride) pos.y = feetY + EYE; else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
-    const third = camMode === "third" && !lying;
+    const eye = lying ? 0.28 : sitting ? 1.2 : EYE; if (ride || fall) pos.y = feetY + EYE; else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
+    { const fov = sitting ? 40 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
+    const third = camMode === "third" && !lying && !sitting && !fall;
     if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
       const tx = pos.x, tz = pos.z, ty = feetY + 0.9, d0 = Math.hypot(3.6, 0.8), ph = Math.max(-0.35, Math.min(1.1, Math.atan2(0.8, 3.6) - pitch * 0.8));
       let d = d0; const hx = Math.sin(yaw) * Math.cos(ph), hz = Math.cos(yaw) * Math.cos(ph);
@@ -323,8 +499,9 @@ export function startMall(root, opts) {
     right.set(1, 0, 0).applyQuaternion(cam.quaternion);
     { const k = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 1.6); escGlow.forEach((m, i) => { m.emissiveIntensity = i === escGlow.length - 1 ? 0.1 + 0.35 * k : 0.02 + 0.16 * k; }); }
     if (floor === "up") { skyU.uRot.value = now / 1000 * 0.004; sky.position.copy(pos); }
+    if (floor === "garden") { skyU.uRot.value = now / 1000 * 0.004; skyG.position.copy(pos); }
     // walkers
-    const cur = floor === "up" ? up : scene, seen = new Set();
+    const cur = floor === "up" ? up : floor === "garden" ? garden : scene, seen = new Set();
     const draw = (key, w, moving, vx, vz) => {
       const R = SW && SW.IDS.indexOf(w.sprite) >= 0 ? SW : GH; // worm / spitworm draw through the station game's code
       if (!R || !w.sprite) return; const s = spriteFor(key, cur); seen.add(key);
@@ -344,19 +521,20 @@ export function startMall(root, opts) {
     for (const [k, s] of sprites) if (!seen.has(k)) { s.scene.remove(s.obj); sprites.delete(k); }
     // what's near
     if (frame % 6 === 0) {
-      nearList = actions.filter((a) => a.floor === floor && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
+      nearList = actions.filter((a) => a.floor === floor && !(a.sit && sitting) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
       const nk = nearList.map((a) => a.label).join("|"); if (nk !== lastNearKey) { lastNearKey = nk; onActions(nearList); }
-      onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z) } : { floor, area: W.areaAt([pos.x, pos.z]) });
+      onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying } : floor === "garden" ? { floor, area: "garden" } : { floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting });
     }
     renderer.render(cur, cam);
     raf = requestAnimationFrame(tick);
   }
   let raf = requestAnimationFrame(tick);
   return {
-    places, teleport, lieDown, doAction, goUp, goDown, padMove,
-    get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; },
+    places, teleport, lieDown, doAction, goUp, goDown, padMove, sit, getUp: standUp, goGarden, leaveGarden, backToExit,
+    get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; }, get sitting() { return !!sitting; }, get falling() { return !!fall; },
+    DISC, RINGS: RINGS.map((r) => r[0]), BAG, HOUSE, TENTS: TENTS.map((t) => ({ ...t })), STAGE: L.STAGE, PLACEHOLDERS: Object.keys(PLACEHOLDERS),
     get cam() { return camMode; }, setCam: (m) => { camMode = m === "third" ? "third" : "first"; },
-    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar }),
+    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,
     npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2) })), // local preview / screenshots only
