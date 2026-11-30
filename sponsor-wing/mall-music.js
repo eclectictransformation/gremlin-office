@@ -97,9 +97,9 @@ MusicPlayer.prototype = {
 };
 
 // ---- the mall's own small controller: start on a gesture, pause for the radio, stop on leaving ----
-let player = null, held = false, stopped = false;
+let player = null, held = false, stopped = false, allowed = true;
 function play() {
-  if (!ac || player || held || stopped) return;
+  if (!ac || player || held || stopped || !allowed) return;
   player = new MusicPlayer(TRACKS.mall, ac.currentTime + 0.08, 0); player.start();
   player.bus.gain.setValueAtTime(0.0001, ac.currentTime); player.bus.gain.linearRampToValueAtTime(1, ac.currentTime + 0.8);
 }
@@ -119,8 +119,9 @@ export const MallMusic = {
     } catch (e) {}
   },
   hold(on) { held = !!on; if (held) quiet(); else play(); }, // the radio is playing -> music pauses; radio stops -> music comes back
+  allow(on) { allowed = !!on; if (allowed) play(); else quiet(); }, // only on the mall floor, not on a ride or upstairs
   stop() { stopped = true; quiet(); try { if (ac) setTimeout(() => ac && ac.close(), 400); } catch (e) {} },
-  get playing() { return !!player; }, get started() { return !!ac; }, get held() { return held; },
+  get playing() { return !!player; }, get started() { return !!ac; }, get held() { return held; }, get allowed() { return allowed; },
   get state() { return ac ? ac.state : 'none'; },
 };
 addEventListener('pagehide', () => MallMusic.stop());

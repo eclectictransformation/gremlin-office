@@ -7,7 +7,7 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 const ryFace = (nx, nz) => Math.atan2(nx, nz); // turns a group so its +z points along (nx, nz)
 
 export function startMall(root, opts) {
-  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {} } = opts;
+  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {} } = opts;
   root.innerHTML = ""; root.classList.add("mall3d");
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!opts.demo });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -230,35 +230,36 @@ export function startMall(root, opts) {
   // Escalator rides: you move along the real steps (no fade). Each ride is a list of legs {d: seconds, a: [x,z,feet], b: [x,z,feet], floor, yaw, pitch}.
   const smooth = (k) => k * k * (3 - 2 * k);
   const SWAP_U = ESC.u0 + ((1.25 - 0.16) / ESC.rise) * (ESC.u1 - ESC.u0); // under the mall ceiling: here the stairs hand over to upstairs
+  function setRide(r) { const was = !!ride; ride = r; if (!!ride !== was) onRide(!!ride); }
   function goUp() {
     if (ride || floor !== "mall") return; downPos = { x: pos.x, z: pos.z, yaw };
     const r = esc, yawOut = yawTo(r.out[0], r.out[1]), A = r.at(ESC.u0 - 0.15, 0), B = r.at(SWAP_U, 0);
-    ride = { t: 0, i: 0, legs: [
+    setRide({ t: 0, i: 0, legs: [
       { d: 0.45, a: [pos.x, pos.z, 0], b: [A[0], A[1], 0], floor: "mall", yaw: yawOut, pitch: 0.12 },
       { d: 2.4, a: [A[0], A[1], 0], b: [B[0], B[1], escFeet(SWAP_U)], floor: "mall", yaw: yawOut, pitch: 0.22 },
       { d: 1.0, a: [0, -0.35, -1.15], b: [0, 0.55, 0], floor: "up", yaw: yawTo(0, 1), pitch: 0.12 },
       { d: 0.9, a: [0, 0.55, 0], b: [0, 3, 0], floor: "up", yaw: yawTo(0, 1), pitch: 0.05 },
-    ] };
+    ] });
   }
   function goDown() {
     if (ride || floor !== "up") return; lying = false;
     const r = esc, yawIn = yawTo(-r.out[0], -r.out[1]), A = r.at(ESC.u0 - 0.15, 0), B = r.at(SWAP_U, 0), C = r.at(1.3, 0);
-    ride = { t: 0, i: 0, legs: [
+    setRide({ t: 0, i: 0, legs: [
       { d: 0.4, a: [pos.x, pos.z, 0], b: [0, 0.3, 0], floor: "up", yaw: yawTo(0, -1), pitch: -0.1 },
       { d: 1.0, a: [0, 0.3, 0], b: [0, -0.35, -1.15], floor: "up", yaw: yawTo(0, -1), pitch: -0.2 },
       { d: 2.4, a: [B[0], B[1], escFeet(SWAP_U)], b: [A[0], A[1], 0], floor: "mall", yaw: yawIn, pitch: -0.45 },
       { d: 0.5, a: [A[0], A[1], 0], b: [C[0], C[1], 0], floor: "mall", yaw: yawIn, pitch: 0 },
-    ] };
+    ] });
   }
   function rideStep(dt) {
     const leg = ride.legs[ride.i];
     if (ride.t === 0) { if (leg.floor !== floor) { floor = leg.floor; onFloor(floor); } yaw = leg.yaw; pitch = leg.pitch; }
     ride.t += dt; const k = Math.min(1, ride.t / leg.d), e = ride.i === 0 ? smooth(k) : ride.i === ride.legs.length - 1 ? 1 - (1 - k) * (1 - k) : k;
     pos.x = leg.a[0] + (leg.b[0] - leg.a[0]) * e; pos.z = leg.a[1] + (leg.b[1] - leg.a[1]) * e; feetY = leg.a[2] + (leg.b[2] - leg.a[2]) * e;
-    if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { ride = null; feetY = 0; } }
+    if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { setRide(null); feetY = 0; } }
   }
   function teleport(key) {
-    const p = places.find((q) => q.key === key); if (!p) return false; ride = null; feetY = 0;
+    const p = places.find((q) => q.key === key); if (!p) return false; setRide(null); feetY = 0;
     if (floor !== "mall") { floor = "mall"; lying = false; onFloor(floor); }
     pos.set(p.x, EYE, p.z); yaw = p.yaw; pitch = 0; return true;
   }

@@ -72,7 +72,9 @@ if (!webglOK()) {
       $("where").textContent = s ? M.spotLabel(s) : c ? c.label : area === "arcade" ? "Arcade" : area === "escalator" ? "Escalator" : "The mall";
     },
     // Upstairs: Lie down + the radio bar, walking or lying. Leaving upstairs (escalator down) stops the radio.
-    onFloor: (f) => { $("lie").hidden = f !== "up"; $("p-listen").hidden = f !== "up"; if (f !== "up") { radioOpen(false); stopAudio(); $("lie").textContent = "Lie down"; } },
+    // Mall music only on the mall floor, not on a ride and not upstairs (Bryan t1053u).
+    onFloor: (f) => { $("lie").hidden = f !== "up"; $("p-listen").hidden = f !== "up"; if (f !== "up") { radioOpen(false); syncMusic(); stopAudio(); $("lie").textContent = "Lie down"; } else syncMusic(); },
+    onRide: () => syncMusic(),
   });
   window.__mall = mall; // local preview / screenshots only
   setInterval(() => presence.update(mall.state()), 300);
@@ -174,6 +176,7 @@ setInterval(() => { if (!$("p-map").hidden) drawMap(); }, 500);
 
 // ---- upstairs: lie down (upstairs only) + the radio bar (upstairs, walking or lying) ----
 let playing = null;
+function syncMusic() { MallMusic.allow(!!(mall && mall.floor === "mall" && !mall.riding)); }
 function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; MallMusic.hold(false); }
 const radioPlaying = () => [...document.querySelectorAll("#stations audio")].some((a) => !a.paused && !a.ended);
 const musicCheck = () => setTimeout(() => MallMusic.hold(radioPlaying()), 0); // music pauses while a station plays, comes back when it stops
