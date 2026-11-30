@@ -31,6 +31,20 @@
 <div class="hud" id="hud-bc">
   <div id="acts"></div>
   <button class="da-btn" type="button" id="lie" hidden>Lie down</button>
+  <!-- Upstairs radio (Bryan t1037u): a short bar along the bottom. Tap to open the stations, tap again to collapse. -->
+  <section class="radio listen" id="p-listen" hidden aria-label="Radio">
+    <button class="radio-bar" type="button" id="radio-bar" aria-expanded="false" aria-controls="radio-body">Listen to radio</button>
+    <div class="radio-body" id="radio-body">
+      <div class="radio-in">
+        <h3>Radio stations</h3>
+        <div id="stations"></div>
+        <h3>Bryan's podcasts</h3>
+        <p class="small" id="bryan-podcasts">Nothing here yet.</p>
+        <h3>Bryan's audiobooks</h3>
+        <p class="small" id="bryan-audiobooks">Nothing here yet.</p>
+      </div>
+    </div>
+  </section>
 </div>
 
 <div class="hud" id="hud-bl">
@@ -38,20 +52,13 @@
   <button class="da-btn ghost" type="button" id="b-map">Map</button>
   <button class="da-btn ghost" type="button" id="b-list">List</button>
   <button class="da-btn ghost" type="button" id="b-av">Change avatar</button>
+  <button class="da-btn ghost" type="button" id="b-cam" title="Camera" aria-label="Camera">3rd</button>
   <a class="da-btn ghost" id="ed-office" href="editor/?kind=office" hidden>Edit my office</a>
   <a class="da-btn ghost" id="ed-shop" href="editor/?kind=shop" hidden>Edit my shop</a>
 </div>
 
-<div class="hud" id="hud-br">
-  <div class="pad" aria-label="Walk">
-    <button type="button" data-pad="t+" aria-label="Turn left">&#8630;</button>
-    <button type="button" data-pad="f+" aria-label="Forward">&#9650;</button>
-    <button type="button" data-pad="t-" aria-label="Turn right">&#8631;</button>
-    <button type="button" data-pad="s-" aria-label="Step left">&#9664;</button>
-    <button type="button" data-pad="f-" aria-label="Back">&#9660;</button>
-    <button type="button" data-pad="s+" aria-label="Step right">&#9654;</button>
-  </div>
-</div>
+<!-- Walk: the office round joystick (same size), solid arcade look. Drag the mall itself to look around. -->
+<div class="mjoy" id="joy" aria-label="Walk"><div class="mknob" id="knob"></div></div>
 
 <section class="panel" id="p-map" hidden aria-labelledby="p-map-h">
   <button class="da-btn ghost x" type="button" data-close>Close</button>
@@ -65,16 +72,6 @@
   <h2 id="p-list-h">Everywhere in the mall</h2>
   <p class="small">Walk there, or tap a place to appear right in front of it.</p>
   <div class="plist" id="plist"></div>
-</section>
-
-<section class="panel listen" id="p-listen" hidden aria-labelledby="p-listen-h">
-  <h2 id="p-listen-h">Listen</h2>
-  <h3>Radio stations</h3>
-  <div id="stations"></div>
-  <h3>Bryan's podcasts</h3>
-  <p class="small" id="bryan-podcasts">Nothing here yet.</p>
-  <h3>Bryan's audiobooks</h3>
-  <p class="small" id="bryan-audiobooks">Nothing here yet.</p>
 </section>
 
 <div class="modal" id="m-av" hidden role="dialog" aria-modal="true" aria-labelledby="m-av-h">

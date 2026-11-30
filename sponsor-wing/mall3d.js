@@ -112,15 +112,31 @@ export function startMall(root, opts) {
     });
     const at = r.at(2.2, 0); places.push({ key: "arcade", label: "Arcade", group: "Mall", x: at[0], z: at[1], yaw: yawTo(r.out[0], r.out[1]) });
   }
-  // Escalator up
+  // Escalator up (Bryan t1047u): solid (you can't walk through the steps or the sides), and walking onto the
+  // bottom carries you up the actual steps. The steps and rails pulse gently, with a "radio upstairs" sign by them.
   const esc = sideRoom(L.ESCALATOR, "escalator", "Escalator");
-  { const r = esc, steps = 14, u0 = 2.2, u1 = L.ESCALATOR.d - 0.3;
-    for (let i = 0; i < steps; i++) { const t = i / steps, u = u0 + (u1 - u0) * t, p = r.at(u, 0), y = (H - 0.35) * t;
-      const st = box(p[0], y + 0.08, p[1], 1.6, 0.16, (u1 - u0) / steps + 0.02, K.mat(i % 2 ? "#2b2f2a" : "#3a3d38")); st.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; }
-    [-0.95, 0.95].forEach((v) => { const a = r.at(u0, v), b = r.at(u1, v), m = lerp(a, b, 0.5), len = segLen(a, b), rise = H - 0.35;
-      const rail = box(m[0], rise / 2 + 0.9, m[1], 0.12, 0.12, Math.hypot(len, rise), K.mat(PAL.forest)); rail.rotation.order = "YXZ"; rail.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; rail.rotation.x = Math.atan2(rise, len); });
+  const ESC = { u0: 2.2, u1: L.ESCALATOR.d - 0.3, rise: H - 0.35, half: 1.75, steps: 14 };
+  const escUV = (x, z) => { const dx = x - esc.mid[0], dz = z - esc.mid[1]; return [dx * esc.out[0] + dz * esc.out[1], dx * esc.side[0] + dz * esc.side[1]]; };
+  const escFeet = (u) => Math.max(0, Math.min(1, (u - ESC.u0) / (ESC.u1 - ESC.u0))) * ESC.rise + (u >= ESC.u0 - 0.01 ? 0.16 : 0);
+  const escSolid = (x, z) => { const [u, v] = escUV(x, z); return u > ESC.u0 - 0.3 && Math.abs(v) < ESC.half; };
+  const escGlow = [];
+  { const r = esc, steps = ESC.steps, u0 = ESC.u0, u1 = ESC.u1;
+    const stepM = ["#3a3d38", "#2b2f2a"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0, emissive: "#f3d98b", emissiveIntensity: 0 }));
+    const railM = new THREE.MeshStandardMaterial({ color: PAL.forest, roughness: 0.85, metalness: 0, emissive: "#f3d98b", emissiveIntensity: 0 });
+    escGlow.push(...stepM, railM);
+    for (let i = 0; i < steps; i++) { const t = i / steps, u = u0 + (u1 - u0) * t, p = r.at(u, 0), y = ESC.rise * t;
+      const st = box(p[0], y + 0.08, p[1], 1.6, 0.16, (u1 - u0) / steps + 0.02, stepM[i % 2]); st.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; }
+    [-0.95, 0.95].forEach((v) => { const a = r.at(u0, v), b = r.at(u1, v), m = lerp(a, b, 0.5), len = segLen(a, b), rise = ESC.rise;
+      const rail = box(m[0], rise / 2 + 0.9, m[1], 0.12, 0.12, Math.hypot(len, rise), railM); rail.rotation.order = "YXZ"; rail.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2; rail.rotation.x = Math.atan2(rise, len); });
+    // the little "radio upstairs" sign, same plate style as the other signs, with an arrow pointing up the escalator
+    const signTex = canvasTex(512, 220, (c, w, h) => { c.fillStyle = PAL.moss; c.fillRect(0, 0, w, h); c.strokeStyle = "#f3d98b"; c.lineWidth = 8; c.strokeRect(8, 8, w - 16, h - 16);
+      c.fillStyle = "#f3d98b"; c.beginPath(); c.moveTo(w / 2, 24); c.lineTo(w / 2 + 46, 78); c.lineTo(w / 2 + 16, 78); c.lineTo(w / 2 + 16, 104); c.lineTo(w / 2 - 16, 104); c.lineTo(w / 2 - 16, 78); c.lineTo(w / 2 - 46, 78); c.closePath(); c.fill();
+      c.fillStyle = PAL.paper; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "bold 58px Georgia, serif"; c.fillText("radio upstairs", w / 2, 156, w - 50); });
+    const sp = r.at(u0 - 0.15, 1.5), sg = new THREE.Group(); sg.position.set(sp[0], 0, sp[1]); sg.rotation.y = ryFace(-r.out[0], -r.out[1]); scene.add(sg);
+    box(0, 0.75, -0.04, 0.08, 1.5, 0.08, K.mat(PAL.ink), sg);
+    const sign = plane(signTex, 1.1, 0.47, 0, 1.75, 0.0, 0, sg, { emissive: "#ffffff", emissiveMap: signTex, emissiveIntensity: 0 });
+    escGlow.push(sign.material);
     const at = r.at(1.3, 0);
-    actions.push({ x: at[0], z: at[1], r: 1.6, floor: "mall", label: "Ride the escalator up", run: () => goUp() });
     places.push({ key: "escalator", label: "Escalator (to upstairs)", group: "Mall", x: at[0], z: at[1], yaw: yawTo(r.out[0], r.out[1]) });
   }
 
@@ -148,7 +164,8 @@ export function startMall(root, opts) {
     const g2 = new THREE.Group(); g2.position.set(0, 0, -2.0); g2.rotation.y = Math.PI; up.add(g2); KU.plane(plate("EXIT", null), 1.6, 0.5, 0, 5.4, 0.08, 0, g2);
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: plate("EXIT", null, { w: 256, h: 96 }), sizeAttenuation: false, depthTest: false, transparent: true }));
     spr.scale.set(0.09, 0.034, 1); spr.position.set(0, 7, -1.9); spr.renderOrder = 10; up.add(spr); }
-  actions.push({ x: 0, z: 0.8, r: 2.2, floor: "up", label: "Ride the escalator down", run: () => goDown() });
+  // the top of the escalator upstairs (the dark landing in front of the EXIT): walking onto it carries you back down
+  const UPTOP = { x: 1.0, z0: -0.3, z1: 0.55 };
 
   // ================= people and NPC walkers (GH sprites + station space worms) =================
   const GH = window.GHSprites, CW = 96, CH = 112, OY = 108, MPX = 0.03;
@@ -197,9 +214,10 @@ export function startMall(root, opts) {
 
   // ================= you =================
   let floor = "mall", yaw = L.SPAWN.yaw, pitch = 0, pos = new THREE.Vector3(L.SPAWN.x, EYE, L.SPAWN.z), lying = false, ride = null, avatar = opts.avatar || (ids[0] || null);
-  let downPos = null;
-  const keys = new Set(), padMove = { f: 0, s: 0, t: 0 };
-  function walkable(x, z) { return floor === "up" ? Math.hypot(x, z) < DISC - 2 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) : W.walkable([x, z]); }
+  let downPos = null, feetY = 0, camMode = "first";
+  const WALK = 2.4; // full pull of the stick / a held key. The office walks at 2.6; the mall was 3.1 (Bryan t1044u: too fast)
+  const keys = new Set(), padMove = { f: 0, s: 0, t: 0 }, vel = { f: 0, s: 0 };
+  function walkable(x, z) { return floor === "up" ? Math.hypot(x, z) < DISC - 2 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) : W.walkable([x, z]) && !escSolid(x, z); }
   addEventListener("keydown", (e) => { if (/input|textarea|select/i.test(document.activeElement?.tagName || "")) return; keys.add(e.key.toLowerCase()); if (e.key === "Enter" || e.key === "e") doAction(); });
   addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
   let drag = null; const cv = renderer.domElement;
@@ -209,19 +227,42 @@ export function startMall(root, opts) {
 
   let nearList = [];
   function doAction() { const a = nearList.find((x) => x.run && !x.disabled); if (a) a.run(); }
-  function goUp() { if (ride) return; downPos = { x: pos.x, z: pos.z, yaw }; ride = { t: 0, to: "up" }; }
-  function goDown() { if (ride) return; lying = false; ride = { t: 0, to: "mall" }; }
-  function finishRide() {
-    if (ride.to === "up") { floor = "up"; pos.set(0, EYE, 3); yaw = yawTo(0, 1); pitch = 0.05; }
-    else { floor = "mall"; const p = places.find((q) => q.key === "escalator"); pos.set(p.x, EYE, p.z); yaw = p.yaw + Math.PI; pitch = 0; }
-    onFloor(floor);
+  // Escalator rides: you move along the real steps (no fade). Each ride is a list of legs {d: seconds, a: [x,z,feet], b: [x,z,feet], floor, yaw, pitch}.
+  const smooth = (k) => k * k * (3 - 2 * k);
+  const SWAP_U = ESC.u0 + ((1.25 - 0.16) / ESC.rise) * (ESC.u1 - ESC.u0); // under the mall ceiling: here the stairs hand over to upstairs
+  function goUp() {
+    if (ride || floor !== "mall") return; downPos = { x: pos.x, z: pos.z, yaw };
+    const r = esc, yawOut = yawTo(r.out[0], r.out[1]), A = r.at(ESC.u0 - 0.15, 0), B = r.at(SWAP_U, 0);
+    ride = { t: 0, i: 0, legs: [
+      { d: 0.45, a: [pos.x, pos.z, 0], b: [A[0], A[1], 0], floor: "mall", yaw: yawOut, pitch: 0.12 },
+      { d: 2.4, a: [A[0], A[1], 0], b: [B[0], B[1], escFeet(SWAP_U)], floor: "mall", yaw: yawOut, pitch: 0.22 },
+      { d: 1.0, a: [0, -0.35, -1.15], b: [0, 0.55, 0], floor: "up", yaw: yawTo(0, 1), pitch: 0.12 },
+      { d: 0.9, a: [0, 0.55, 0], b: [0, 3, 0], floor: "up", yaw: yawTo(0, 1), pitch: 0.05 },
+    ] };
+  }
+  function goDown() {
+    if (ride || floor !== "up") return; lying = false;
+    const r = esc, yawIn = yawTo(-r.out[0], -r.out[1]), A = r.at(ESC.u0 - 0.15, 0), B = r.at(SWAP_U, 0), C = r.at(1.3, 0);
+    ride = { t: 0, i: 0, legs: [
+      { d: 0.4, a: [pos.x, pos.z, 0], b: [0, 0.3, 0], floor: "up", yaw: yawTo(0, -1), pitch: -0.1 },
+      { d: 1.0, a: [0, 0.3, 0], b: [0, -0.35, -1.15], floor: "up", yaw: yawTo(0, -1), pitch: -0.2 },
+      { d: 2.4, a: [B[0], B[1], escFeet(SWAP_U)], b: [A[0], A[1], 0], floor: "mall", yaw: yawIn, pitch: -0.45 },
+      { d: 0.5, a: [A[0], A[1], 0], b: [C[0], C[1], 0], floor: "mall", yaw: yawIn, pitch: 0 },
+    ] };
+  }
+  function rideStep(dt) {
+    const leg = ride.legs[ride.i];
+    if (ride.t === 0) { if (leg.floor !== floor) { floor = leg.floor; onFloor(floor); } yaw = leg.yaw; pitch = leg.pitch; }
+    ride.t += dt; const k = Math.min(1, ride.t / leg.d), e = ride.i === 0 ? smooth(k) : ride.i === ride.legs.length - 1 ? 1 - (1 - k) * (1 - k) : k;
+    pos.x = leg.a[0] + (leg.b[0] - leg.a[0]) * e; pos.z = leg.a[1] + (leg.b[1] - leg.a[1]) * e; feetY = leg.a[2] + (leg.b[2] - leg.a[2]) * e;
+    if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { ride = null; feetY = 0; } }
   }
   function teleport(key) {
-    const p = places.find((q) => q.key === key); if (!p) return false;
+    const p = places.find((q) => q.key === key); if (!p) return false; ride = null; feetY = 0;
     if (floor !== "mall") { floor = "mall"; lying = false; onFloor(floor); }
     pos.set(p.x, EYE, p.z); yaw = p.yaw; pitch = 0; return true;
   }
-  function lieDown(on) { if (floor !== "up") return false; lying = !!on; if (lying) { pitch = 1.35; } else { pitch = 0.05; } return lying; }
+  function lieDown(on) { if (floor !== "up" || ride) return lying; lying = !!on; if (lying) { pitch = 1.35; } else { pitch = 0.05; } return lying; }
 
   // banners + shop pictures, refreshed when the page has shop data
   const loader = new THREE.TextureLoader();
@@ -246,21 +287,40 @@ export function startMall(root, opts) {
   const right = new THREE.Vector3();
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
-    if (ride) { ride.t += dt; const k = Math.min(1, ride.t / 1.6); renderer.domElement.style.opacity = String(1 - Math.sin(k * Math.PI) * 0.97);
-      if (ride.t >= 0.8 && !ride.swapped) { ride.swapped = true; finishRide(); }
-      if (ride.t >= 1.6) { ride = null; renderer.domElement.style.opacity = "1"; } }
+    if (ride) rideStep(dt);
+    let wantF = 0, wantS = 0;
     if (!lying && !ride) {
       let f = padMove.f, s = padMove.s, t = padMove.t;
       if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a")) s -= 1; if (keys.has("d")) s += 1; if (keys.has("arrowleft") || keys.has("q")) t += 1; if (keys.has("arrowright")) t -= 1;
       yaw += t * dt * 1.8;
-      if (f || s) { const sp = 3.1 * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-        const nx = pos.x + (fx * f + rx * s) * sp, nz = pos.z + (fz * f + rz * s) * sp;
-        if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz; }
+      const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; } wantF = f; wantS = s;
     }
-    const eye = lying ? 0.28 : EYE; pos.y += (eye - pos.y) * Math.min(1, dt * 6);
-    cam.position.copy(pos); cam.rotation.set(pitch, yaw, 0); cam.updateMatrixWorld();
+    // ease into and out of walking so a push never jerks you off (resistance, Bryan t1044u)
+    const ea = Math.min(1, dt * ((Math.abs(wantF) + Math.abs(wantS)) > 0.01 ? 5 : 9)); vel.f += (wantF - vel.f) * ea; vel.s += (wantS - vel.s) * ea;
+    if (ride || lying) { vel.f = 0; vel.s = 0; }
+    if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      const mx = (fx * vel.f + rx * vel.s), mz = (fz * vel.f + rz * vel.s);
+      const nx = pos.x + mx * sp, nz = pos.z + mz * sp;
+      if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
+      // walking onto the bottom of the escalator carries you up; onto the top (upstairs) carries you down
+      if (!ride && (Math.abs(wantF) + Math.abs(wantS)) > 0.05) {
+        if (floor === "mall") { const [u, v] = escUV(pos.x, pos.z), du = mx * esc.out[0] + mz * esc.out[1]; if (u > ESC.u0 - 0.75 && Math.abs(v) < 0.85 && du > 0.05) goUp(); }
+        else if (Math.abs(pos.x) < UPTOP.x && pos.z > UPTOP.z0 && pos.z < UPTOP.z1 && mz < -0.05) goDown();
+      }
+    }
+    const eye = lying ? 0.28 : EYE; if (ride) pos.y = feetY + EYE; else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
+    const third = camMode === "third" && !lying;
+    if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
+      const tx = pos.x, tz = pos.z, ty = feetY + 0.9, d0 = Math.hypot(3.6, 0.8), ph = Math.max(-0.35, Math.min(1.1, Math.atan2(0.8, 3.6) - pitch * 0.8));
+      let d = d0; const hx = Math.sin(yaw) * Math.cos(ph), hz = Math.cos(yaw) * Math.cos(ph);
+      if (floor === "mall") while (d > 0.8 && !W.walkable([tx + hx * d, tz + hz * d])) d -= 0.2; // don't put the camera behind a wall
+      let cy = ty + Math.sin(ph) * d; if (floor === "mall") cy = Math.min(cy, H - 0.15); cy = Math.max(cy, floor === "up" ? 0.3 : 0.25);
+      if (floor === "up" && Math.abs(tx + hx * d) < 1.4 && tz + hz * d < -0.2 && tz + hz * d > -2.3) cy = Math.max(cy, 1.45); // stay above the escalator top box
+      cam.position.set(tx + hx * d, cy, tz + hz * d); cam.up.set(0, 1, 0); cam.lookAt(tx, ty, tz); cam.updateMatrixWorld();
+    } else { cam.position.copy(pos); if (floor === "mall") cam.position.y = Math.min(cam.position.y, H - 0.1); cam.rotation.set(pitch, yaw, 0); cam.updateMatrixWorld(); }
     right.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    { const k = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 1.6); escGlow.forEach((m, i) => { m.emissiveIntensity = i === escGlow.length - 1 ? 0.1 + 0.35 * k : 0.02 + 0.16 * k; }); }
     if (floor === "up") { skyU.uRot.value = now / 1000 * 0.004; sky.position.copy(pos); }
     // walkers
     const cur = floor === "up" ? up : scene, seen = new Set();
@@ -272,6 +332,7 @@ export function startMall(root, opts) {
       if (frame - s.lastDraw >= 4) { const g = s.c.getContext("2d"); g.clearRect(0, 0, CW, CH); R.render(g, w.sprite, s.e, CW / 2, OY, s.face); s.tex.needsUpdate = true; s.lastDraw = frame; }
       setLabel(s, w.name || null);
     };
+    if (third && avatar) { const s = spriteFor("me", cur); draw("me", { x: pos.x, z: pos.z, sprite: avatar, name: null }, Math.abs(vel.f) + Math.abs(vel.s) > 0.05, (Math.cos(yaw) * vel.s) * dt, (-Math.sin(yaw) * vel.s) * dt); s.obj.position.y = feetY; }
     if (floor === "mall") npcs.forEach((g) => { const ox = g.x, oz = g.z; stepMover(g, dt); draw(g.key, g, g.moving, g.x - ox, g.z - oz); });
     walkers().forEach((w) => {
       if ((w.floor || "mall") !== floor) return;
@@ -292,7 +353,8 @@ export function startMall(root, opts) {
   let raf = requestAnimationFrame(tick);
   return {
     places, teleport, lieDown, doAction, goUp, goDown, padMove,
-    get floor() { return floor; }, get lying() { return lying; },
+    get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; },
+    get cam() { return camMode; }, setCam: (m) => { camMode = m === "third" ? "third" : "first"; },
     state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,

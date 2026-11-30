@@ -1,0 +1,38 @@
+/* Mall page chrome: same colours, borders and buttons as the Desks access pages. No new art. */
+html,body{margin:0;height:100%;background:#dcd6c6;overflow:hidden}
+#mall{position:fixed;inset:0}
+#mall canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .2s}
+.hud{position:fixed;z-index:20;font:600 .92rem/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1A1A18}
+.hud .chip{display:inline-block;background:#F1EDE2;border:2px solid #1A1A18;border-radius:10px;padding:.4rem .65rem;box-shadow:2px 2px 0 #54664A}
+#hud-tl{top:.6rem;left:.6rem;display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;max-width:min(26rem,60vw)}
+#hud-bl{left:.6rem;bottom:.6rem;display:flex;gap:.4rem;flex-wrap:wrap;align-items:flex-end}
+#hud-br{right:.6rem;bottom:.6rem}
+#hud-bc{left:50%;bottom:4.2rem;transform:translateX(-50%);display:flex;flex-direction:column;gap:.35rem;align-items:center}
+.hud .da-btn{min-height:42px;padding:.5rem .8rem}
+.pad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:4px}
+.pad button{border:2px solid #1A1A18;border-radius:10px;background:#fff;font:700 1.1rem system-ui;touch-action:none}
+.pad button:active{background:#E8E4D8}
+.panel{position:fixed;z-index:40;top:3.6rem;right:.6rem;width:min(25rem,calc(100vw - 1.2rem));max-height:calc(100vh - 5rem);overflow:auto;background:#F1EDE2;border:2px solid #1A1A18;border-radius:12px;box-shadow:3px 3px 0 #54664A;padding:.8rem 1rem;font:0.95rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.panel h2{font:700 1.15rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .5rem}
+.panel h3{font:700 .95rem system-ui;margin:.8rem 0 .3rem;color:#3A4A33}
+.panel .x{float:right}
+.panel[hidden],.modal[hidden]{display:none!important}
+.plist button{display:block;width:100%;text-align:left;margin:.2rem 0;padding:.45rem .6rem;border:2px solid #1A1A18;border-radius:9px;background:#fff;font:inherit;cursor:pointer}
+.plist button:hover{background:#E8E4D8}
+.plist .empty{color:#5d5d55;font-weight:400}
+#map-cv{width:100%;height:auto;background:#E8E4D8;border:2px solid #1A1A18;border-radius:10px;cursor:pointer}
+.modal{position:fixed;inset:0;z-index:50;background:rgba(26,26,24,.45);display:flex;align-items:center;justify-content:center;padding:1rem}
+.modal .card{background:#F1EDE2;border:2px solid #1A1A18;border-radius:14px;box-shadow:4px 4px 0 #54664A;padding:1rem 1.1rem;max-width:40rem;width:100%;font:0.95rem/1.4 system-ui,sans-serif}
+.picks{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}
+@media (max-width:560px){.picks{grid-template-columns:repeat(2,1fr)}}
+.picks button{border:2px solid #1A1A18;border-radius:10px;background:#fff;padding:.4rem;cursor:pointer;font:700 .8rem system-ui}
+.picks button[aria-pressed=true]{background:#A6B89A}
+.picks canvas{width:100%;image-rendering:pixelated;display:block}
+.small{font-size:.85rem;color:#3d3d37;font-weight:400}
+.ex-tag{background:#F6E3D3;border:2px dashed #B8775A;border-radius:8px;padding:.2rem .5rem;font-weight:700;color:#7a4a33}
+#me-av{width:48px;height:56px;image-rendering:pixelated;background:#fff;border:2px solid #1A1A18;border-radius:8px}
+.listen audio{width:100%;margin:.2rem 0 .5rem}
+.listen .st{margin:.35rem 0}
+.listen .nc{color:#5d5d55}
+#nogl{position:fixed;inset:0;overflow:auto;padding:1rem;background:#F1EDE2}
+.hud [hidden],.hud[hidden],[hidden]{display:none!important}

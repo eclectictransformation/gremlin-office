@@ -2,6 +2,7 @@
 import { webglOK, startMall } from "./mall3d.js";
 import * as L from "./layout.js";
 import { startPresence, makeOnlineCounter } from "./presence.js";
+import { MallMusic } from "./mall-music.js";
 
 const $ = (id) => document.getElementById(id);
 const A = window.DesksAccess, M = window.DesksMall, GH = window.GHSprites, esc = A.esc;
@@ -70,7 +71,8 @@ if (!webglOK()) {
       const area = p.area, s = spots.find((z) => z.id === area), c = L.CIRCLES.find((z) => z.key === area);
       $("where").textContent = s ? M.spotLabel(s) : c ? c.label : area === "arcade" ? "Arcade" : area === "escalator" ? "Escalator" : "The mall";
     },
-    onFloor: (f) => { $("lie").hidden = f !== "up"; if (f !== "up") { $("p-listen").hidden = true; stopAudio(); $("lie").textContent = "Lie down"; } },
+    // Upstairs: Lie down + the radio bar, walking or lying. Leaving upstairs (escalator down) stops the radio.
+    onFloor: (f) => { $("lie").hidden = f !== "up"; $("p-listen").hidden = f !== "up"; if (f !== "up") { radioOpen(false); stopAudio(); $("lie").textContent = "Lie down"; } },
   });
   window.__mall = mall; // local preview / screenshots only
   setInterval(() => presence.update(mall.state()), 300);
@@ -84,11 +86,37 @@ if (!webglOK()) {
 }
 
 // ---- controls ----
-document.querySelectorAll("[data-pad]").forEach((b) => {
-  const k = b.dataset.pad[0], v = b.dataset.pad[1] === "+" ? 1 : -1;
-  const on = (e) => { e.preventDefault(); mall && (mall.padMove[k] = v); }, off = () => { mall && (mall.padMove[k] = 0); };
-  b.addEventListener("pointerdown", on); b.addEventListener("pointerup", off); b.addEventListener("pointerleave", off); b.addEventListener("pointercancel", off);
-});
+// Walk joystick: the office round stick (office3d.js: pointer capture, knob follows the finger, dx/max, dy/max,
+// camera-relative walk). Bryan t1044u: it was too fast and easy to drag off, so it has resistance:
+// pointer capture keeps the stick if the finger slides outside the circle, a dead zone + ease-in curve means a
+// light touch barely moves you, and a full pull walks at the mall's top speed (2.4, under the office's 2.6).
+{
+  const joy = $("joy"), knob = $("knob"); let jid = null;
+  const DEAD = 0.2, CURVE = 1.8;
+  const shape = (m) => (m <= DEAD ? 0 : Math.pow((m - DEAD) / (1 - DEAD), CURVE));
+  const set = (x, y) => { if (mall) { mall.padMove.f = -y; mall.padMove.s = x; } };
+  const jmove = (e) => { const r = joy.getBoundingClientRect(); let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2); const m = Math.hypot(dx, dy), max = r.width / 2 - 8;
+    if (m > max) { dx *= max / m; dy *= max / m; } const k = Math.min(1, m / max), v = shape(k), l = Math.hypot(dx, dy) || 1;
+    set((dx / l) * v, (dy / l) * v); knob.style.transform = `translate(${dx}px,${dy}px)`; };
+  const jend = (e) => { if (e && e.pointerId !== jid) return; jid = null; set(0, 0); knob.style.transform = ""; joy.classList.remove("held"); };
+  joy.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); jid = e.pointerId; try { joy.setPointerCapture(e.pointerId); } catch (_) {} joy.classList.add("held"); jmove(e); });
+  joy.addEventListener("pointermove", (e) => { if (e.pointerId === jid) { e.stopPropagation(); jmove(e); } });
+  joy.addEventListener("pointerup", jend); joy.addEventListener("pointercancel", jend); joy.addEventListener("lostpointercapture", jend);
+  window.__mallJoy = { shape, DEAD, CURVE }; // local preview / screenshots only
+}
+// First / third person (same 3rd/1st button as the office party camera). Remembered on this phone.
+{
+  const CAM_KEY = "desksMall.cam", b = $("b-cam");
+  const setCam = (m) => { const mode = m === "third" ? "third" : "first"; try { localStorage.setItem(CAM_KEY, mode); } catch (e) {} mall && mall.setCam(mode); b.textContent = mode === "third" ? "1st" : "3rd"; };
+  let saved = "first"; try { saved = localStorage.getItem(CAM_KEY) === "third" ? "third" : "first"; } catch (e) {}
+  setCam(saved); b.onclick = () => setCam(mall && mall.cam === "third" ? "first" : "third");
+}
+// Background music: starts on the first real tap / key (browsers only allow sound after a gesture).
+{
+  const go = () => MallMusic.start();
+  ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, go, { capture: true, passive: true }));
+  window.__mallMusic = MallMusic; // local preview / screenshots only
+}
 $("b-av").onclick = () => picker();
 const panels = ["p-map", "p-list"];
 const toggle = (id) => panels.forEach((p) => { $(p).hidden = p === id ? !$(p).hidden : true; if (p === "p-map" && !$(p).hidden) drawMap(); });
@@ -144,18 +172,24 @@ $("map-cv").addEventListener("click", (e) => {
 });
 setInterval(() => { if (!$("p-map").hidden) drawMap(); }, 500);
 
-// ---- upstairs: lie down (upstairs only) + listen ----
+// ---- upstairs: lie down (upstairs only) + the radio bar (upstairs, walking or lying) ----
 let playing = null;
-function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; }
+function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; MallMusic.hold(false); }
+const radioPlaying = () => [...document.querySelectorAll("#stations audio")].some((a) => !a.paused && !a.ended);
+const musicCheck = () => setTimeout(() => MallMusic.hold(radioPlaying()), 0); // music pauses while a station plays, comes back when it stops
 function buildStations() {
   const box = $("stations"); box.innerHTML = "";
   (window.DESKS_MALL_STATIONS || []).forEach((st) => {
     const d = document.createElement("div"); d.className = "st";
     if (st.src) { d.innerHTML = "<b>" + esc(st.name) + "</b>"; const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = st.src;
-      au.addEventListener("play", () => { document.querySelectorAll("#stations audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; }); d.appendChild(au); }
+      au.addEventListener("play", () => { document.querySelectorAll("#stations audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; MallMusic.hold(true); });
+      ["pause", "ended", "error", "emptied"].forEach((t) => au.addEventListener(t, musicCheck)); d.appendChild(au); }
     else d.innerHTML = '<span class="nc"><b>' + esc(st.name) + "</b>: not connected yet</span>";
     box.appendChild(d);
   });
 }
 buildStations();
-$("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lying); $("lie").textContent = on ? "Get up" : "Lie down"; $("p-listen").hidden = !on; if (!on) stopAudio(); };
+function radioOpen(on) { const r = $("p-listen"); r.classList.toggle("open", !!on); $("radio-bar").setAttribute("aria-expanded", String(!!on)); }
+$("radio-bar").onclick = () => radioOpen(!$("p-listen").classList.contains("open"));
+// Get up does NOT stop the radio (Bryan t1037u). Only leaving upstairs does.
+$("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lying); $("lie").textContent = on ? "Get up" : "Lie down"; };
