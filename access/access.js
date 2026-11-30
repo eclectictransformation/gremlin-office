@@ -168,7 +168,11 @@
     me: async function () {
       var c = await sb(), s = (await c.auth.getSession()).data.session;
       if (s) { var pend = ss("desksAccess.pendingJoin"); if (pend) { try { var p = JSON.parse(pend); await c.rpc("request_membership", { p_display_name: p.name, p_intro_note: p.note, p_business_tools_interest: !!p.business_tools_interest }); } catch (e) {} ss("desksAccess.pendingJoin", ""); } }
-      return chk(await c.rpc("my_access"));
+      var me = chk(await c.rpc("my_access"));
+      /* Bryan's Sponsor switch lives in desk_access_categories; my_access doesn't carry it, so add it here (pages use me.cats). */
+      if (me && s && !me.cats) { try { var cats = (await c.rpc("my_access_categories")).data; if (cats) me.cats = cats; } catch (e) {} }
+      if (me && s && !me.user_id) me.user_id = s.user.id;
+      return me;
     },
     signIn: async function (email, pw) { var c = await sb(); chk(await c.auth.signInWithPassword({ email: email, password: pw })); return true; },
     officeSignIn: async function (loginId, pw) {
@@ -479,6 +483,7 @@
   /* ------------------------------------------------------------------ boot */
   var ready = API.me().catch(function () { return { role: "guest", areas: GUEST_AREAS.slice(), tickets_used: 0, ticket_cap: 0 }; });
   window.DesksAccess = { api: API, config: C, ready: ready, esc: esc, root: ROOT, ss: ss, BP_MAX: BP_MAX };
+  if (C.MODE === "live") window.DesksAccess.client = sb; /* the one shared Desks client (mall train promos use it) */
   if (C.MODE !== "live") window.DesksAccess.mockBot = mockBot;
   document.addEventListener("DOMContentLoaded", function () {
     ready.then(function (me) {

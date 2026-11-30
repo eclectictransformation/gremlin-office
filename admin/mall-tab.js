@@ -9,11 +9,13 @@
   async function draw(p, redraw) {
     var me = await A.ready; if (!M.isAdmin(me) && !M.isLocal) { p.innerHTML = "<p>This tab is for Bryan.</p>"; return; }
     var api = A.api, members = []; try { members = (await api.adminMembers()).filter(function (m) { return m.status === "approved"; }); } catch (e) {}
+    /* live: the Sponsor switch comes from desk_access_categories (my_access / admin_list_members don't carry it) */
+    if (!M.isLocal && window.DesksAccessCats) { try { members = await window.DesksAccessCats.decorate(members); } catch (e) {} }
     var spots = await M.api.spots(), st = await M.api.settings(), ups = await M.api.adminUploads(), shops = await M.api.adminShops();
     var tq = await M.api.adminTrainQueue(), trusted = await M.api.trusted();
     var byId = {}; members.forEach(function (m) { byId[m.user_id] = m; });
     var canShop = members.filter(function (m) { return m.account === "sponsor" || (m.account === "employee" && m.also_sponsor) || (m.cats && m.cats.sponsor); });
-    var h = "<h2>Mall &amp; accounts</h2>" + (M.isLocal ? '<p class="small"><b>Local preview only.</b> Nothing here is saved to the Desks database.</p>' : '<p class="small"><b>Not set up on Desks yet.</b> This needs the mall database setup first.</p>');
+    var h = "<h2>Mall &amp; accounts</h2>" + (M.isLocal ? '<p class="small"><b>Local preview only.</b> Nothing here is saved to the Desks database.</p>' : '<p class="small"><b>Live on Desks:</b> who is in which spot, train promos, shop screens, Post without approval, Set password and Delete person. The rest of this tab isn\'t set up on Desks yet.</p>');
     // 1. make an account
     h += '<div class="card" style="margin:0 0 1rem;border:2px dashed #3A4A33"><h3 style="margin-top:0">Make an account</h3>' +
       '<form id="mk" autocomplete="off"><p><label>Name<br><input class="input" id="mk-name" type="text" maxlength="60" required style="width:100%"></label></p>' +

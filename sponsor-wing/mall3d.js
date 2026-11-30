@@ -195,7 +195,9 @@ export function startMall(root, opts) {
 
   // ================= the Grimble tour train (Bryan t1103u-t1109u): station by the escalator, see train3d.js =================
   const train = buildTrain(scene, K, geoms, { R });
-  actions.push({ x: train.FOOT.x, z: train.FOOT.z, r: 2.2, floor: "mall", label: "Ride the train", run: () => boardTrain() });
+  // v2: "Ride the train" from the bottom (you walk up and sit) or from the top, on the deck
+  actions.push({ x: train.FOOT.x, z: train.FOOT.z, r: 2.2, floor: "mall", label: "Ride the train", when: () => !stationOn, run: () => boardTrain() });
+  actions.push({ x: train.DECK_SPOT.x, z: train.DECK_SPOT.z, r: 2.6, floor: "mall", label: "Ride the train", when: () => stationOn && feetY > train.deckY - 0.05, run: () => boardTrain() });
 
   // ================= upstairs: white disc under a blue sky =================
   const up = new THREE.Scene(); up.add(new THREE.HemisphereLight("#ffffff", "#c9d6e6", 1.3)); up.add(new THREE.AmbientLight("#ffffff", 0.35));
@@ -360,8 +362,19 @@ export function startMall(root, opts) {
   // Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs (inside 1,000 m of the EXIT) and in the garden.
   // Never on the mall floor or the escalators. The page shows / hides the button; this is the hard rule.
   const RUN_X = 2, RUN_LIMIT = 1000; let running = false;
-  const runOK = () => !ride && !fall && !lying && !trainOn && ((floor === "up" && Math.hypot(pos.x, pos.z) < RUN_LIMIT) || floor === "garden");
-  let trainOn = false, trainStop = null, trainShopKey = null;
+  const runOK = () => !ride && !fall && !lying && !trainOn && !board && !eject && !stationOn && ((floor === "up" && Math.hypot(pos.x, pos.z) < RUN_LIMIT) || floor === "garden");
+  let trainOn = false, trainShopKey = null, stationOn = false, board = null, eject = null, disembarkWanted = false;
+  // walking on the station (steps, landing, deck). Invisible guardrails: you only move between spots of the
+  // station whose heights match, so you can't fall off; you step off only at the bottom of the steps.
+  function stationMove(nx, nz) {
+    const h = train.stationH(nx, nz);
+    if (!stationOn) { if (h != null && h < 0.4) { stationOn = true; pos.x = nx; pos.z = nz; feetY = h; return true; } return false; }
+    if (h != null && Math.abs(h - feetY) < 0.25) { pos.x = nx; pos.z = nz; feetY = h; return true; }
+    if (h == null && feetY < 0.4 && walkable(nx, nz)) { stationOn = false; feetY = 0; pos.x = nx; pos.z = nz; return true; }
+    const hx = train.stationH(nx, pos.z), hz = train.stationH(pos.x, nz); // slide along the rail
+    if (hx != null && Math.abs(hx - feetY) < 0.25) { pos.x = nx; feetY = hx; } else if (hz != null && Math.abs(hz - feetY) < 0.25) { pos.z = nz; feetY = hz; }
+    return true;
+  }
   const keys = new Set(), padMove = { f: 0, s: 0, t: 0 }, vel = { f: 0, s: 0 };
   function walkable(x, z) {
     if (floor === "up") return Math.hypot(x, z) < DISC + 1 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) && !houseSolid(x, z); // past DISC you fall
@@ -415,7 +428,7 @@ export function startMall(root, opts) {
     if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { setRide(null); feetY = 0; } }
   }
   function teleport(key) {
-    const p = places.find((q) => q.key === key); if (!p || fall) return false; if (trainOn) endTrain(); setRide(null); feetY = 0; standUp();
+    const p = places.find((q) => q.key === key); if (!p || fall) return false; if (trainOn) endTrain(); if (board || eject) { board = null; eject = null; onTrain(false); } stationOn = false; setRide(null); feetY = 0; standUp();
     const fl = p.floor || "mall"; if (floor !== fl) { floor = fl; lying = false; onFloor(floor); }
     pos.set(p.x, EYE, p.z); yaw = p.yaw; pitch = 0; return true;
   }
@@ -447,24 +460,71 @@ export function startMall(root, opts) {
   }
   function land() { fall = null; feetY = 0; lying = false; onFall(false); floor = "mall"; pos.set(L.SPAWN.x, EYE, L.SPAWN.z); yaw = L.SPAWN.yaw; pitch = 0; onFloor(floor); }
 
-  // ---- the train ride: board at the station, pick a stop, or stay at a shop to hear more ----
-  function boardTrain() { if (floor !== "mall" || ride || sitting || fall || trainOn) return false; trainOn = true; trainStop = null; trainShopKey = null; vel.f = vel.s = 0; running = false; train.board(); onTrain(true); return true; }
-  function endTrain(d) { trainOn = false; trainStop = null; train.end(); if (trainShopKey) { trainShopKey = null; onTrainShop(null); }
-    const to = d || train.FOOT; pos.set(to.x, EYE, to.z); yaw = to.yaw; pitch = 0; feetY = 0; cam.up.set(0, 1, 0); onTrain(false); }
-  function trainGetOff(key) { if (!trainOn) return false; if (key == null) { trainStop = null; return true; } const st = train.STOPS.find((q) => q.key === key); if (!st || st.s < train.s - 0.01) return false; trainStop = st; return true; }
-  function trainHearMore(spotId) { if (!trainOn) return false; const st = train.shopStops.find((q) => q.id === spotId); if (!st) return false;
-    endTrain({ x: st.front[0], z: st.front[1], yaw: yawTo(-st.inward[0], -st.inward[1]) }); return true; }
+  // ---- the train ride (v2): walk up and sit, ride, ~2 s at each vendor, Disembark (flip off sideways), get off at a shop ----
+  function boardTrain() {
+    if (floor !== "mall" || ride || sitting || fall || trainOn || board || eject) return false;
+    vel.f = vel.s = 0; running = false;
+    board = { pts: train.boardPath(pos.x, pos.z), i: 0, phase: "walk", t: 0, eye: EYE, from: { x: pos.x, z: pos.z, h: feetY } };
+    if (trainShopKey) { trainShopKey = null; onTrainShop(null); }
+    onTrain("boarding"); return true;
+  }
+  function boardStep(dt) {
+    const b = board;
+    if (b.phase === "walk") {
+      const to = b.pts[b.i], dx = to.x - b.from.x, dz = to.z - b.from.z, len = Math.hypot(dx, dz), T = Math.max(0.05, len / 1.9);
+      b.t += dt; const k = Math.min(1, b.t / T);
+      pos.x = b.from.x + dx * k; pos.z = b.from.z + dz * k; feetY = b.from.h + (to.h - b.from.h) * k; stationOn = feetY > 0.001 || train.stationH(pos.x, pos.z) != null;
+      if (len > 0.05) { const ty = yawTo(dx, dz); let d = ty - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, dt * 8); } pitch += (0 - pitch) * Math.min(1, dt * 6);
+      if (k >= 1) { b.from = { x: to.x, z: to.z, h: to.h }; b.t = 0; b.i++; if (b.i >= b.pts.length) b.phase = "wait"; }
+    } else if (b.phase === "wait") { if (train.idle) { b.phase = "step"; b.t = 0; b.from = { x: pos.x, z: pos.z, h: feetY }; } } // the car may still be coming back
+    else if (b.phase === "step") { // into the back seat
+      b.t += dt; const k = smooth(Math.min(1, b.t / 0.7)), S = train.SEAT, q = train.curveAt(0);
+      pos.x = b.from.x + (S.x - b.from.x) * k; pos.z = b.from.z + (S.z - b.from.z) * k; feetY = b.from.h + (S.h - b.from.h) * k;
+      { let d = yawTo(q.t.x, q.t.z) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, dt * 6); }
+      if (b.t >= 0.7) { b.phase = "sit"; b.t = 0; }
+    } else if (b.phase === "sit") { // sit down, then off we go
+      b.t += dt; const k = smooth(Math.min(1, b.t / 0.6)); b.eye = EYE + (train.SIT_EYE - EYE) * k;
+      if (b.t >= 0.6) { board = null; stationOn = false; trainOn = true; trainShopKey = null; disembarkWanted = false; train.board(); onTrain(true); }
+    }
+  }
+  // off the train somewhere (a shop front, or the deck when the ride is over). An empty car rolls on back to the station.
+  function endTrain(d, h) { trainOn = false; disembarkWanted = false; if (train.riding) { if (h != null && h > 0) train.end(); else train.home(); }
+    if (trainShopKey) { trainShopKey = null; onTrainShop(null); }
+    const to = d || train.FOOT; feetY = h || 0; stationOn = feetY > 0; pos.set(to.x, feetY + EYE, to.z); yaw = to.yaw; pitch = 0; cam.up.set(0, 1, 0); onTrain(false); }
+  const shopDrop = (st) => ({ x: st.front[0], z: st.front[1], yaw: yawTo(-st.inward[0], -st.inward[1]) });
+  function trainGetOff(spotId) { if (!trainOn) return false; const st = train.shopStops.find((q) => q.id === spotId); if (!st) return false; endTrain(shopDrop(st)); return true; }
+  function trainHearMore(spotId) { return trainGetOff(spotId); } // you stay at the shop; the page opens its screen
+  // Disembark: the car stops, you're thrown out sideways, flip, and land on the floor right where you were
+  function disembark() { if (!trainOn || eject) return false; if (train.curveAt(train.s).inLoop) { disembarkWanted = true; return true; } doEject(); return true; }
+  function doEject() {
+    disembarkWanted = false; const q = train.curveAt(train.s); train.halt(); trainOn = false;
+    if (trainShopKey) { trainShopKey = null; onTrainShop(null); }
+    const side = new THREE.Vector3(q.t.z, 0, -q.t.x); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize();
+    let pref = 1; { let bd = 1e9; for (const st of train.shopStops) { const d = Math.abs(st.s - train.s); if (d < bd) { bd = d; pref = ((st.front[0] - q.p.x) * side.x + (st.front[1] - q.p.z) * side.z) >= 0 ? 1 : -1; } } }
+    let to = null;
+    for (const sg of [pref, -pref]) { for (const d of [1.4, 1.8, 1.1, 2.4, 3.0, 3.6]) { const x = q.p.x + side.x * sg * d, z = q.p.z + side.z * sg * d; if (walkable(x, z) && train.stationH(x, z) == null) { to = { x, z, sg }; break; } } if (to) break; }
+    if (!to) for (let r = 0.5; r < 8 && !to; r += 0.5) for (let a = 0; a < 16; a++) { const x = q.p.x + Math.cos(a / 16 * 6.283) * r, z = q.p.z + Math.sin(a / 16 * 6.283) * r; if (walkable(x, z) && train.stationH(x, z) == null) { to = { x, z, sg: pref }; break; } }
+    if (!to) to = { x: train.FOOT.x, z: train.FOOT.z, sg: pref };
+    const fy = yawTo(to.x - q.p.x, to.z - q.p.z);
+    eject = { t: 0, T: 1.2, from: cam.position.clone(), to, yaw: isFinite(fy) ? fy : yaw };
+    onTrain("eject");
+  }
+  function ejectStep(dt) {
+    const e = eject; e.t += dt; const k = Math.min(1, e.t / e.T), s2 = smooth(k);
+    const x = e.from.x + (e.to.x - e.from.x) * s2, z = e.from.z + (e.to.z - e.from.z) * s2, y = e.from.y + (EYE - e.from.y) * k + Math.sin(Math.PI * k) * 0.9;
+    pos.set(x, y, z); yaw = e.yaw; feetY = 0;
+    cam.position.set(x, y, z); cam.up.set(0, 1, 0); cam.rotation.set(-Math.PI * 2 * s2, e.yaw, 0); cam.updateMatrixWorld(); // the flip
+    if (k >= 1) { eject = null; pos.set(e.to.x, EYE, e.to.z); pitch = 0; stationOn = false; train.home(); onTrain(false); }
+  }
   function trainStep(dt) {
     const r = train.step(dt); if (!r) return; pos.x = r.q.p.x; pos.z = r.q.p.z;
-    const sh = r.shop && r.shop.st.promo && r.shop.d < 2.2 && !r.q.inLoop ? r.shop.st : null, k = sh ? sh.id : null;
+    const sh = r.card, k = sh ? sh.id : null;
     if (k !== trainShopKey) { trainShopKey = k; onTrainShop(sh ? { spotId: sh.id, num: sh.num, promo: sh.promo } : null); }
-    if (trainStop && train.s >= trainStop.s) { endTrain(trainStop.drop); return; }
-    if (r.done) endTrain(train.FOOT);
+    if (disembarkWanted && !r.q.inLoop) { doEject(); return; }
+    if (r.done) endTrain(train.ON_DECK, train.deckY); // ride over: you stand up on the deck
   }
-
-  // banners + shop pictures, refreshed when the page has shop data
-  const loader = new THREE.TextureLoader();
   function applyShops() {
+    train.setVendors(spots.filter((sp) => sp.owner).map((sp) => sp.id)); // a vendor = a spot with a sponsor in it: the train stops there
     spots.forEach((sp) => {
       const m = shopMeshes.get(sp.id); if (!m) return; const look = sp.owner ? shopLook(sp) : null;
       m.gate.visible = !sp.owner; if (sp.owner) shut.delete(sp.id); else shut.add(sp.id); // empty spot: gate down, can't walk in
@@ -488,9 +548,11 @@ export function startMall(root, opts) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
     if (ride) rideStep(dt);
     if (fall) fallStep(dt);
-    if (trainOn) trainStep(dt);
+    if (trainOn) trainStep(dt); else if (train.mode === "home") train.step(dt); // the empty car going back to the station
+    if (board) boardStep(dt);
+    if (eject) ejectStep(dt);
     let wantF = 0, wantS = 0;
-    if (!lying && !ride && !sitting && !fall && !trainOn) {
+    if (!lying && !ride && !sitting && !fall && !trainOn && !board && !eject) {
       let f = padMove.f, s = padMove.s, t = padMove.t;
       if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a")) s -= 1; if (keys.has("d")) s += 1; if (keys.has("arrowleft") || keys.has("q")) t += 1; if (keys.has("arrowright")) t -= 1;
@@ -499,12 +561,12 @@ export function startMall(root, opts) {
     }
     // ease into and out of walking so a push never jerks you off (resistance, Bryan t1044u)
     const ea = Math.min(1, dt * ((Math.abs(wantF) + Math.abs(wantS)) > 0.01 ? 5 : 9)); vel.f += (wantF - vel.f) * ea; vel.s += (wantS - vel.s) * ea;
-    if (ride || lying || sitting || fall || trainOn) { vel.f = 0; vel.s = 0; }
+    if (ride || lying || sitting || fall || trainOn || board || eject) { vel.f = 0; vel.s = 0; }
     if (running && !runOK()) running = false; // left the run areas, or past 1,000 m upstairs: back to walking
     if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * (running ? RUN_X : 1) * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const mx = (fx * vel.f + rx * vel.s), mz = (fz * vel.f + rz * vel.s);
       const nx = pos.x + mx * sp, nz = pos.z + mz * sp;
-      if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
+      if (floor === "mall" && stationMove(nx, nz)) { /* on the station */ } else if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
       // walking onto the bottom of the escalator carries you up; onto the top (upstairs) carries you down
       if (floor === "up" && !ride && Math.hypot(pos.x, pos.z) > DISC) startFall();
       if (!ride && !fall && floor !== "garden" && (Math.abs(wantF) + Math.abs(wantS)) > 0.05) {
@@ -512,10 +574,10 @@ export function startMall(root, opts) {
         else if (Math.abs(pos.x) < UPTOP.x && pos.z > UPTOP.z0 && pos.z < UPTOP.z1 && mz < -0.05) goDown();
       }
     }
-    const eye = lying ? 0.28 : sitting ? 1.2 : EYE; if (trainOn) pos.y = EYE; else if (ride || fall) pos.y = feetY + EYE; else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
+    const eye = lying ? 0.28 : sitting ? 1.2 : EYE; if (trainOn || eject) { /* camera set by the train / the flip */ } else if (board) pos.y = feetY + board.eye; else if (ride || fall) pos.y = feetY + EYE; else if (stationOn) pos.y += (feetY + eye - pos.y) * Math.min(1, dt * 10); else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
     { const fov = sitting ? 40 : trainOn ? 62 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
-    const third = camMode === "third" && !lying && !sitting && !fall && !trainOn;
-    if (trainOn) { train.camera(cam, dt); } // the train view (like the bench zoom): in the car, turning to each shop's promo
+    const third = camMode === "third" && !lying && !sitting && !fall && !trainOn && !board && !eject;
+    if (eject) { /* set in ejectStep */ } else if (trainOn) { train.camera(cam, dt); } // the train view (like the bench zoom): in the car, turning to each shop's promo
     else if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
       const tx = pos.x, tz = pos.z, ty = feetY + 0.9, d0 = Math.hypot(3.6, 0.8), ph = Math.max(-0.35, Math.min(1.1, Math.atan2(0.8, 3.6) - pitch * 0.8));
       let d = d0; const hx = Math.sin(yaw) * Math.cos(ph), hz = Math.cos(yaw) * Math.cos(ph);
@@ -549,7 +611,7 @@ export function startMall(root, opts) {
     for (const [k, s] of sprites) if (!seen.has(k)) { s.scene.remove(s.obj); sprites.delete(k); }
     // what's near
     if (frame % 6 === 0) {
-      nearList = trainOn ? [] : actions.filter((a) => a.floor === floor && !(a.sit && sitting) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
+      nearList = trainOn || board || eject ? [] : actions.filter((a) => a.floor === floor && !(a.sit && sitting) && (!a.when || a.when()) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
       const nk = nearList.map((a) => a.label).join("|"); if (nk !== lastNearKey) { lastNearKey = nk; onActions(nearList); }
       onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying, running, runOK: runOK() } : floor === "garden" ? { floor, area: "garden", running, runOK: runOK() } : { floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting, train: trainOn, running: false, runOK: false });
     }
@@ -561,17 +623,17 @@ export function startMall(root, opts) {
     places, teleport, lieDown, doAction, goUp, goDown, padMove, sit, getUp: standUp, goGarden, leaveGarden, backToExit,
     // Run (toggle) + the train
     setRun: (on) => { running = !!on && runOK(); return running; }, get running() { return running; }, runOK, RUN_LIMIT,
-    boardTrain, trainGetOff, trainHearMore, endTrain: () => { if (trainOn) endTrain(train.FOOT); },
-    get onTrain() { return trainOn; }, trainStops: () => train.STOPS.map((q) => ({ key: q.key, label: q.label, passed: trainOn && q.s < train.s - 0.01, picked: !!(trainStop && trainStop.key === q.key) })),
+    boardTrain, disembark, trainGetOff, trainHearMore, endTrain: () => { if (trainOn) endTrain(train.FOOT); },
+    get onTrain() { return trainOn; }, get boarding() { return board ? board.phase : null; }, get ejecting() { return !!eject; },
     setPromos: (m) => train.setPromos(m || {}), train, camera: cam, // train, camera: local preview / screenshots only
     get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; }, get sitting() { return !!sitting; }, get falling() { return !!fall; },
     DISC, RINGS: RINGS.map((r) => r[0]), BAG, HOUSE, TENTS: TENTS.map((t) => ({ ...t })), STAGE: L.STAGE, PLACEHOLDERS: Object.keys(PLACEHOLDERS),
     get cam() { return camMode; }, setCam: (m) => { camMode = m === "third" ? "third" : "first"; },
-    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null }),
+    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null, trainMode: train.mode, trainV: +train.v.toFixed(2), dwell: +train.dwell.toFixed(2), stationOn, boarding: board ? board.phase : null, eject: !!eject, camY: +cam.position.y.toFixed(2), camPitch: +cam.rotation.x.toFixed(3) }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,
     npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2) })), // local preview / screenshots only
-    debugSet: (o) => { if (o.x != null) pos.x = o.x; if (o.z != null) pos.z = o.z; if (o.yaw != null) yaw = o.yaw; if (o.pitch != null) pitch = o.pitch; if (o.floor) { floor = o.floor; onFloor(floor); } },
+    debugSet: (o) => { if (o.x != null) pos.x = o.x; if (o.z != null) pos.z = o.z; if (o.yaw != null) yaw = o.yaw; if (o.pitch != null) pitch = o.pitch; if (o.floor) { floor = o.floor; onFloor(floor); } if (stationOn && (o.x != null || o.z != null)) { const h = train.stationH(pos.x, pos.z); if (h != null) feetY = h; } },
     destroy: () => { cancelAnimationFrame(raf); renderer.dispose(); },
   };
 }

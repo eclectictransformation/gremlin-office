@@ -247,28 +247,25 @@ $("run").onclick = () => {
   const on = mall.setRun(!mall.running); runWas = on; $("run").setAttribute("aria-pressed", String(on));
 };
 
-// ---- the Grimble tour train ----
-function trainUi(on) {
-  document.body.classList.toggle("on-train", !!on); $("hud-train").hidden = !on; $("p-stops").hidden = true; $("t-stop").hidden = true;
-  if (on) { panels.forEach((id) => { $(id).hidden = true; }); } else promoUi(null);
+// ---- the Grimble tour train (v2): rules pop-up on boarding, flashing Disembark, two buttons at each shop stop ----
+function trainUi(st) { // st: "boarding" | true (riding) | "eject" | false
+  document.body.classList.toggle("on-train", !!st); $("hud-train").hidden = st !== true;
+  if (st === "boarding") { panels.forEach((id) => { $(id).hidden = true; }); $("m-rules").hidden = false; }
+  if (st !== true) promoUi(null);
+  if (!st) $("m-rules").hidden = true;
 }
-function drawStops() {
-  const box = $("stops"); box.innerHTML = "";
-  mall.trainStops().forEach((st) => { const b = document.createElement("button"); b.type = "button"; b.textContent = st.label; b.disabled = st.passed; b.setAttribute("aria-pressed", String(st.picked));
-    b.onclick = () => { if (mall.trainGetOff(st.key)) { $("t-stop").textContent = st.label; $("t-stop").hidden = false; } $("p-stops").hidden = true; }; box.appendChild(b); });
-  const all = document.createElement("button"); all.type = "button"; all.textContent = "Ride the whole loop";
-  all.onclick = () => { mall.trainGetOff(null); $("t-stop").hidden = true; $("p-stops").hidden = true; }; box.appendChild(all);
-}
-$("t-off").onclick = () => { if (!mall) return; const p = $("p-stops"); if (p.hidden) drawStops(); p.hidden = !p.hidden; };
+$("m-rules-ok").onclick = () => { $("m-rules").hidden = true; };
+$("t-disembark").onclick = () => { if (mall) { $("m-rules").hidden = true; mall.disembark(); } };
 var promoSpot = null;
 function promoUi(info) {
   promoSpot = info ? info.spotId : null; const card = $("t-promo");
   if (!info) { card.hidden = true; return; }
-  const sp = spots.find((z) => z.id === info.spotId);
-  $("t-promo-h").innerHTML = esc(sp ? M.spotLabel(sp) : "") + (info.promo.test ? '<span class="tag-test">TEST</span>' : "");
-  $("t-promo-txt").textContent = info.promo.text; card.hidden = false;
+  const sp = spots.find((z) => z.id === info.spotId), pr = info.promo || promos[info.spotId] || null;
+  $("t-promo-h").innerHTML = esc(sp ? M.spotLabel(sp) : "") + (pr && pr.test ? '<span class="tag-test">TEST</span>' : "");
+  $("t-promo-txt").textContent = pr ? pr.text : ""; $("t-promo-txt").hidden = !pr; card.hidden = false;
 }
 $("t-more").onclick = () => { if (!mall || !promoSpot) return; const id = promoSpot; if (mall.trainHearMore(id)) openShopScreen(id); };
+$("t-getoff").onclick = () => { if (!mall || !promoSpot) return; mall.trainGetOff(promoSpot); };
 
 // ---- the shop screen ("Stay here and hear more"): what the owner set up. Every link opens in a new window.
 // The radio pauses while their podcast episode plays and picks up again when it stops. ----

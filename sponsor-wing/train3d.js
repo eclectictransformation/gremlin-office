@@ -1,8 +1,9 @@
 // The Grimble tour train (Bryan t1103u-t1109u). LOCAL BUILD. A small single-car coaster on a visible track.
 // Station: next to the escalator (to its right as you face it from the middle of the mall), up on a little deck.
-// Route: slowly past Spots 1-10, speed up, one gentle loop-de-loop, slowly past Spots 11-20, loop, Spots 21-30,
-// back to the station. The car slows a little at every shop; where the shop has an APPROVED promo it slows more
-// and the camera turns to the promo panel above the shopfront. No narration, no Grimble lines.
+// Route: past Spots 1-10, a loop-de-loop, Spots 11-20, loop, Spots 21-30, back to the station (track unchanged).
+// v2 (Bryan t1118u/t1119u): much faster between shops; stops ~2 s in front of every shop that has a sponsor (a vendor)
+// and the level camera turns straight to that shop's promo panel. Panels sit on the wall above the banner the whole
+// time (only approved promos). Walk-up station stairs with invisible guardrails. No narration, no Grimble lines.
 // Grimble: his existing portrait (assets/gremlins/grimble.webp), cut out of its square background at runtime and
 // shown as a flat billboard. No new art of him.
 import { THREE, PAL, canvasTex } from "./kit3d.js";
@@ -95,9 +96,24 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   }
   const sUV = (x, z) => { const dx = x - er.mid[0], dz = z - er.mid[1]; return [dx * er.side[0] + dz * er.side[1], -(dx * er.out[0] + dz * er.out[1])]; };
   const R0 = opt.R || 0.28;
-  const solid = (x, z) => { const [o, i] = sUV(x, z); if (o > 1.85 - R0 && o < 5.05 + R0 && i > 0 && i < 1.5 + R0) return true; // the steps along the wall
+  // walk-up station (v2): steps -> landing -> deck. stationH() is the floor height there (null outside). Edges are
+  // invisible guardrails (mall3d only lets you move between spots of this area whose heights match).
+  const SB = { o0: 2.0, o1: 4.4, i0: 0.3, i1: 1.4 }; // the walking lane up the steps (player centre)
+  const stationH = (x, z) => { const [o, i] = sUV(x, z);
+    if (o >= SB.o0 && o <= SB.o1 && i >= SB.i0 && i <= SB.i1) return deckY * (o - SB.o0) / (SB.o1 - SB.o0);          // steps
+    if (o > SB.o1 && o <= DECK.o1 - R0 && i >= SB.i0 && i <= 1.8) return deckY;                                         // landing + deck end
+    if (o >= DECK.o0 + R0 && o <= DECK.o1 - R0 && i >= DECK.i0 && i <= 1.8) return deckY;                             // deck, up to the car's side
+    return null; };
+  const solid = (x, z) => { const [o, i] = sUV(x, z), side = i > 0 && i < 1.5 + R0;
+    if (side && o > 2.35 && o < 5.05 + R0) return true;                                     // under / beside the high part of the steps
+    if (side && o > 1.85 - R0 && o <= 2.35 && !(i >= SB.i0 && i <= SB.i1)) return true;    // the low end, except the way up
     return posts.some(([px, pz]) => Math.abs(x - px) < 0.12 + R0 && Math.abs(z - pz) < 0.12 + R0); };
   const foot = P(4.0, 4.4, 0); const FOOT = { x: foot.x, z: foot.z, yaw: Math.atan2(-er.out[0], -er.out[1]) }; // at the foot of the station, facing it
+  // the walk from the floor up to the car: around the deck, up the steps, across the landing, into the back seat
+  const W2 = (o, i, h) => { const q = P(o, i, 0); return { x: q.x, z: q.z, h }; };
+  const SEAT = W2(3.42, 2.3, Y + 0.1), DECK_SPOT = W2(3.42, 1.75, deckY), STAIR_FOOT = W2(1.55, 0.85, 0);
+  const BOARD_UP = [W2(1.3, 3.6, 0), W2(1.3, 0.85, 0), STAIR_FOOT, W2(SB.o0, 0.85, 0), W2(SB.o1, 0.85, deckY), W2(4.72, 0.9, deckY), W2(4.72, 1.75, deckY), DECK_SPOT];
+  const ON_DECK = { x: DECK_SPOT.x, z: DECK_SPOT.z, yaw: Math.atan2(er.out[0], er.out[1]) }; // standing on the deck, facing the car
 
   // ---------------- the car ----------------
   const car = new THREE.Group(); scene.add(car);
@@ -124,13 +140,14 @@ export function buildTrain(scene, K, geoms, opt = {}) {
     img.src = opt.grimbleSrc || "../assets/gremlins/grimble.webp"; }
 
   // ---------------- shops along the laps + promo panels above the shopfronts ----------------
+  const PANEL_Y = 4.4, EYE_UP = 1.5; // panel centre (banner is at 2.47); a seated rider's eye 1.5 m above the track = 4.5 m, so the view at the panel stays level
   const shopStops = [];
   geoms.forEach((g, gi) => g.shops.forEach((sh) => {
     let best = null, bd = 1e9; for (const q of S) { if (q.zone !== "lap" + (gi + 1)) continue; const d = (q.p.x - sh.mid[0]) ** 2 + (q.p.z - sh.mid[1]) ** 2; if (d < bd) { bd = d; best = q; } }
-    const panel = V3(sh.mid[0] + sh.inward[0] * 0.075, 3.82, sh.mid[1] + sh.inward[1] * 0.075);
+    const panel = V3(sh.mid[0] + sh.inward[0] * 0.075, PANEL_Y, sh.mid[1] + sh.inward[1] * 0.075);
     const grp = new THREE.Group(); grp.position.set(panel.x, 0, panel.z); grp.rotation.y = Math.atan2(sh.inward[0], sh.inward[1]); scene.add(grp);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.12), new THREE.MeshStandardMaterial({ roughness: 0.9, emissive: "#ffffff", emissiveIntensity: 0.12 })); mesh.position.set(0, 3.82, 0); mesh.visible = false; grp.add(mesh);
-    shopStops.push({ id: sh.id, num: sh.num, ci: gi + 1, s: best ? best.s : 0, panel, mesh, promo: null, front: sh.front, inward: sh.inward });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.12), new THREE.MeshStandardMaterial({ roughness: 0.9, emissive: "#ffffff", emissiveIntensity: 0.12 })); mesh.position.set(0, PANEL_Y, 0); mesh.visible = false; grp.add(mesh);
+    shopStops.push({ id: sh.id, num: sh.num, ci: gi + 1, s: best ? best.s : 0, panel, mesh, promo: null, vendor: false, front: sh.front, inward: sh.inward });
   }));
   shopStops.sort((a, b) => a.s - b.s);
   function promoTex(text, test) {
@@ -143,6 +160,7 @@ export function buildTrain(scene, K, geoms, opt = {}) {
       if (test) { c.fillStyle = "#8a2d1d"; c.fillRect(w / 2 - 90, 34, 180, 54); c.fillStyle = "#fff"; c.font = "bold 40px system-ui, sans-serif"; c.fillText("TEST", w / 2, 62); }
     });
   }
+  function setVendors(ids) { const set = new Set(ids || []); shopStops.forEach((st) => { st.vendor = set.has(st.id); }); buildProfile(); }
   function setPromos(map) { // map: spotId -> {text, test} | null (only approved promos ever get here)
     shopStops.forEach((st) => { const p = map[st.id] || null; st.promo = p && p.text ? p : null;
       if (st.promo) { st.mesh.material.map = promoTex(st.promo.text, st.promo.test); st.mesh.material.emissiveMap = st.mesh.material.map; st.mesh.material.needsUpdate = true; st.mesh.visible = true; } else st.mesh.visible = false; });
@@ -150,12 +168,12 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   }
 
   // ---------------- speed profile (m/s), smoothed so it eases in and out ----------------
-  const SLOW_SHOP = 0.8, SLOW_PROMO = 0.32, LAP = 1.8, FAST = 4.2, LOOP = 4.6, STATION = 1.0, ACC = 0.9, DEC = 0.9;
+  const STOP_V = 0.45, LAP = 4.0, FAST = 7.0, LOOP = 6.0, STATION = 1.2, ACC = 1.6, DEC = 1.6, DWELL = 2.0;
   let prof = new Float32Array(N + 1);
   function buildProfile() {
     const v = new Float32Array(N + 1);
     for (let i = 0; i <= N; i++) { const q = S[i]; v[i] = q.zone === "loop" ? LOOP : q.zone.startsWith("lap") ? LAP : q.zone === "station" ? STATION : FAST; }
-    shopStops.forEach((st) => { const w = st.promo ? 1.1 : 0.7, vv = st.promo ? SLOW_PROMO : SLOW_SHOP; for (let i = Math.max(0, Math.floor((st.s - w) / DS)); i <= Math.min(N, Math.ceil((st.s + w) / DS)); i++) v[i] = Math.min(v[i], vv); });
+    shopStops.forEach((st) => { if (!st.vendor) return; for (let i = Math.max(0, Math.floor((st.s - 0.3) / DS)); i <= Math.min(N, Math.ceil((st.s + 0.3) / DS)); i++) v[i] = Math.min(v[i], STOP_V); }); // eases into each vendor stop
     v[0] = 0.25; v[N] = 0;
     for (let i = N - 1; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * DEC * DS));
     for (let i = 1; i <= N; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] * v[i - 1] + 2 * ACC * DS));
@@ -165,47 +183,56 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   buildProfile();
   const speedAt = (s) => prof[Math.max(0, Math.min(N, Math.round(s / DS)))];
 
-  // ---------------- stops you can pick ("Get off here") ----------------
-  const lapStart = (ci) => S.find((q) => q.zone === "lap" + ci).s;
-  const nearestS = (x, z, filt) => { let b = null, bd = 1e9; for (const q of S) { if (filt && !filt(q)) continue; const d = (q.p.x - x) ** 2 + (q.p.z - z) ** 2; if (d < bd) { bd = d; b = q; } } return b.s; };
-  const placeOf = (g) => ({ x: g.center[0], z: g.center[1], yaw: Math.atan2(-g.out[0], -g.out[1]) });
-  const STOPS = [
-    { key: "circle-1", label: "Circle 1", s: lapStart(1), drop: placeOf(g1) },
-    { key: "stage", label: "The stage", s: nearestS(0, 6.0, (q) => !q.inLoop && q.s > lapStart(1) && q.s < lapStart(2)) - 2.0, drop: { x: 0, z: -0.7, yaw: 0 } },
-    { key: "circle-2", label: "Circle 2", s: lapStart(2), drop: placeOf(g2) },
-    { key: "circle-3", label: "Circle 3", s: lapStart(3), drop: placeOf(g3) },
-    { key: "station", label: "The station", s: LEN - 0.05, drop: FOOT },
-  ];
-
   // ---------------- riding ----------------
-  let rideS = 0, riding = false, v = 0;
+  // mode: "idle" (waiting at the station), "ride" (you're on), "home" (empty, back to the station), "halt" (stopped for Disembark)
+  let rideS = 0, mode = "idle", v = 0, dwell = 0, dwellEnd = 0, dwellAt = null, visited = new Set(), lastStop = null, haltWas = null;
   const camQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpO = new THREE.Camera(); // a Camera, so lookAt points its -z (the view) at the target
   function placeCar(s) { const q = at(s), b = q.up.clone().cross(q.t).normalize(); tmpM.makeBasis(b, q.up, q.t); car.quaternion.setFromRotationMatrix(tmpM); car.position.copy(q.p).addScaledVector(q.up, 0.06); return q; }
   placeCar(0);
   function shopNear(s) { let best = null, bd = 1e9; for (const st of shopStops) { const d = Math.abs(st.s - s); if (d < bd) { bd = d; best = st; } } return best ? { st: best, d: bd } : null; }
+  // the shop whose stop you're at: from 1.5 m before it, through the ~2 s stop, until 3 m after it
+  function stopCard() { const st = dwellAt || lastStop; if (!st) return null; const d = rideS - st.s; return d > -1.5 && d < 3.0 ? st : null; }
   return {
-    LEN, STOPS, FOOT, shopStops, loops, solid, setPromos, speedAt, curveAt: at, car, grim, // car/grim: local preview / screenshots only
-    get riding() { return riding; }, get s() { return rideS; }, get v() { return v; },
-    board() { riding = true; rideS = 0; v = 0.25; camQ.copy(new THREE.Quaternion()); this._camInit = false; },
-    end() { riding = false; rideS = 0; v = 0; placeCar(0); },
-    jump(s) { rideS = Math.max(0, Math.min(LEN, s)); placeCar(rideS); }, // local preview / screenshots only
-    // step the ride; returns {done, q, shop:{st,d}}
+    boardPath(x, z) { const [o, i] = sUV(x, z), h = stationH(x, z); // the walk to the back seat from where you are
+      if (h == null) return BOARD_UP.slice();
+      if (o <= SB.o1 && i <= SB.i1 + 0.05 && h < deckY - 0.01) return BOARD_UP.slice(4); // on the steps
+      if (i < DECK.i0) return BOARD_UP.slice(5); // on the landing
+      return [DECK_SPOT]; },
+    SIT_EYE: EYE_UP - 0.1, // eye above the seat (feet at track + 0.1)
+    LEN, FOOT, ON_DECK, SEAT, BOARD_UP, DECK_SPOT, STAIR_FOOT, DWELL, shopStops, loops, solid, stationH, deckY, setPromos, setVendors, speedAt, curveAt: at, car, grim, // car/grim: local preview / screenshots only
+    get riding() { return mode === "ride"; }, get idle() { return mode === "idle"; }, get mode() { return mode; }, get s() { return rideS; }, get v() { return v; }, get dwell() { return dwell; },
+    board() { mode = "ride"; rideS = 0; v = 0.25; dwell = 0; dwellAt = null; lastStop = null; visited = new Set(); this._camInit = false; },
+    end() { mode = "idle"; rideS = 0; v = 0; dwell = 0; dwellAt = null; lastStop = null; placeCar(0); },
+    halt() { if (mode !== "ride") return; haltWas = mode; mode = "halt"; v = 0; dwell = 0; dwellAt = null; },
+    home() { if (mode === "halt" || mode === "ride") { mode = "home"; dwell = 0; dwellAt = null; lastStop = null; } }, // empty car finishes the loop
+    jump(s) { rideS = Math.max(0, Math.min(LEN, s)); placeCar(rideS); visited = new Set([...visited].filter((id) => { const st = shopStops.find((q) => q.id === id); return st && st.s < rideS; })); }, // local preview / screenshots only
+    // one step. Returns {done, q, card} (card: the vendor shop you're stopped at, for the two buttons)
     step(dt) {
-      if (!riding) return null;
-      const vt = speedAt(rideS); v += (vt - v) * Math.min(1, dt * 3); rideS += v * dt;
+      if (mode === "idle" || mode === "halt") return mode === "halt" ? { done: false, q: at(rideS), card: null } : null;
+      if (dwell > 0) { dwell = Math.max(0, (dwellEnd - performance.now()) / 1000); v = 0; if (dwell <= 0) { dwell = 0; lastStop = dwellAt; dwellAt = null; } } // ~2 s on the clock, even on a slow phone
+      else {
+        const vt = mode === "home" ? Math.max(speedAt(rideS), 2.0) : speedAt(rideS); v += (vt - v) * Math.min(1, dt * 3); const nxt = rideS + Math.max(v, 0.2) * dt;
+        const st = mode === "ride" ? shopStops.find((q) => q.vendor && !visited.has(q.id) && q.s > rideS - 0.01 && q.s <= nxt) : null;
+        if (st) { rideS = st.s; v = 0; dwell = DWELL; dwellEnd = performance.now() + DWELL * 1000; dwellAt = st; visited.add(st.id); } else rideS = nxt;
+      }
       const done = rideS >= LEN - 0.05; if (done) rideS = LEN - 0.05;
-      const q = placeCar(rideS); return { done, q, shop: shopNear(rideS) };
+      const q = placeCar(rideS); if (done && mode === "home") { this.end(); return { done: true, q, card: null, home: true }; }
+      return { done, q, card: mode === "ride" ? stopCard() : null };
     },
-    // the rider's camera: in the back seat, looking down the track; near a shop it turns toward the panel above the front
+    // the rider's camera: in the back seat. Level (world up, looking straight ahead) except inside a loop; at a vendor
+    // stop it turns to look straight at that shop's promo panel (or its shopfront at eye level) for the stop
+    eyeAt(s) { const q = at(s), up = q.inLoop ? q.up : V3(0, 1, 0); return q.p.clone().addScaledVector(up, EYE_UP).addScaledVector(q.t, -0.42); },
     camera(cam, dt) {
-      const q = at(rideS), b = q.up.clone().cross(q.t).normalize();
-      const eye = q.p.clone().addScaledVector(q.up, 1.62).addScaledVector(q.t, -0.75);
-      let look = q.p.clone().addScaledVector(q.t, 6).addScaledVector(q.up, 0.9);
-      const sn = shopNear(rideS);
-      if (sn && !q.inLoop && q.zone.startsWith("lap")) { const w = sstep(2.8, 0.5, sn.d) * (sn.st.promo ? 0.95 : 0.6); look = look.lerp(sn.st.panel.clone().setY(sn.st.promo ? 3.82 : 2.7), w); }
-      tmpO.position.copy(eye); tmpO.up.copy(q.up); tmpO.lookAt(look);
-      if (!this._camInit) { camQ.copy(tmpO.quaternion); this._camInit = true; } else camQ.slerp(tmpO.quaternion, Math.min(1, dt * 4));
-      cam.position.copy(eye); cam.quaternion.copy(camQ); cam.updateMatrixWorld(); void b;
+      const q = at(rideS), eye = this.eyeAt(rideS);
+      let look, up;
+      if (q.inLoop) { look = q.p.clone().addScaledVector(q.t, 6).addScaledVector(q.up, EYE_UP); up = q.up; }
+      else { const h = V3(q.t.x, 0, q.t.z); if (h.lengthSq() < 1e-6) h.set(0, 0, 1); h.normalize(); look = eye.clone().addScaledVector(h, 6); up = V3(0, 1, 0);
+        const st = mode === "ride" ? (dwellAt || stopCard() || shopStops.find((z) => z.vendor && !visited.has(z.id) && z.s - rideS < 2.5 && z.s >= rideS)) : null;
+        if (st) { const d = Math.abs(st.s - rideS), w = dwellAt === st ? 1 : sstep(2.5, 0.2, d);
+          const tgt = st.promo ? st.panel.clone() : st.panel.clone().setY(eye.y); look = look.lerp(tgt, w); } }
+      tmpO.position.copy(eye); tmpO.up.copy(up); tmpO.lookAt(look);
+      if (!this._camInit) { camQ.copy(tmpO.quaternion); this._camInit = true; } else camQ.slerp(tmpO.quaternion, Math.min(1, dt * 5));
+      cam.position.copy(eye); cam.quaternion.copy(camQ); cam.updateMatrixWorld();
     },
   };
 }

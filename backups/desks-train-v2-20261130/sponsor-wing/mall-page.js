@@ -1,0 +1,300 @@
+// Mall page wiring. LOCAL BUILD. Anyone can walk the mall.
+import { webglOK, startMall } from "./mall3d.js";
+import * as L from "./layout.js";
+import { startPresence, makeOnlineCounter } from "./presence.js";
+import { MallMusic } from "./mall-music.js";
+
+const $ = (id) => document.getElementById(id);
+const A = window.DesksAccess, M = window.DesksMall, GH = window.GHSprites, esc = A.esc;
+const qs = new URLSearchParams(location.search);
+const me = await A.ready;
+const admin = M.isAdmin(me), officeOpen = M.officeAccess(me);
+$("ed-office").hidden = !officeOpen; $("ed-shop").hidden = !M.isSponsor(me);
+const officeHref = "../" + ((A.config && A.config.OFFICE_PATH) || "desks-preview-q7m4/");
+
+// ---- shops: who is in which spot, and what they put up (only what's showing, unless it's yours or you're Bryan) ----
+let spots = await M.api.spots();
+const looks = new Map();
+async function loadLooks() {
+  looks.clear();
+  for (const sp of spots) if (sp.owner) {
+    const shop = await M.api.shop(sp.owner), ups = await M.api.uploadsFor(sp.owner, me), byId = new Map(ups.map((u) => [u.id, u]));
+    const visible = (id) => { const u = byId.get(id); return u && (u.status === "showing" || admin || me.user_id === sp.owner) ? u : null; };
+    const bu = shop.banner && shop.banner.upload ? visible(shop.banner.upload) : null;
+    looks.set(sp.id, { bannerText: (shop.banner && shop.banner.text) || "", bannerImg: bu ? bu.data : null,
+      items: (shop.items || []).map((it) => { const u = visible(it.upload); return u ? { src: u.data, slot: it.slot } : null; }).filter(Boolean) });
+  }
+}
+await loadLooks();
+// train promos: only each shop's APPROVED promo (mall-store adapter; mock in the local preview, blank on live until the SQL is applied)
+const promos = {};
+async function loadPromos() { for (const k of Object.keys(promos)) delete promos[k]; for (const sp of spots) if (sp.owner) { const p = await M.api.trainPromo(sp.owner); if (p && p.text) promos[sp.id] = p; } }
+await loadPromos();
+
+// ---- avatar (GH sprites) ----
+const AV_KEY = "desksMall.avatar";
+let avatar = localStorage.getItem(AV_KEY) || (GH ? GH.FIGHTERS[0].id : null);
+function drawAv(cv, id) { const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); if (GH && id) GH.render(g, id, { st: "idle", anim: 0, z: 0, gh: 0, x: 0, d: 0, t: 0 }, cv.width / 2, cv.height - 4, 1); }
+function picker() {
+  return new Promise((done) => {
+    const box = $("picks"); box.innerHTML = "";
+    if (!GH) { box.innerHTML = '<p class="small">The PIECES sprites did not load, so there is nothing to pick.</p>'; }
+    else GH.FIGHTERS.forEach((f) => {
+      const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", String(f.id === avatar)); b.dataset.id = f.id;
+      const cv = document.createElement("canvas"); cv.width = 96; cv.height = 112; drawAv(cv, f.id); b.appendChild(cv); b.appendChild(document.createTextNode(f.name));
+      b.onclick = () => { avatar = f.id; box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.id === avatar))); };
+      box.appendChild(b);
+    });
+    $("m-av").hidden = false;
+    $("av-go").onclick = () => { $("m-av").hidden = true; try { localStorage.setItem(AV_KEY, avatar); } catch (e) {} drawAv($("me-av"), avatar); mall && mall.setAvatar(avatar); done(); };
+  });
+}
+
+// ---- no WebGL: list only ----
+let mall = null;
+if (!webglOK()) {
+  $("nogl").hidden = false;
+  $("nogl").innerHTML = "<h1>The mall</h1><p>This device can't draw the 3D mall. Here is the list of places.</p>" + spots.map((s) => "<p>" + esc(M.spotLabel(s)) + (s.owner ? "" : " (empty)") + "</p>").join("");
+} else {
+  drawAv($("me-av"), avatar);
+  const presence = startPresence({ me, examples: qs.get("examples") === "1" });
+  if (qs.get("examples") === "1") $("ex-tag").hidden = false;
+  mall = startMall($("mall"), {
+    spots, officeOpen, officeHref, avatar, demo: qs.has("demo"),
+    shopLook: (sp) => looks.get(sp.id) || null,
+    walkers: () => presence.walkers(),
+    onActions: (list) => {
+      const box = $("acts"); box.innerHTML = "";
+      list.slice(0, 2).forEach((a) => {
+        if (a.info) { const s = document.createElement("span"); s.className = "chip"; const sp = spots.find((z) => z.id === a.spotId); s.textContent = a.label + (sp && !sp.owner ? " (empty)" : ""); box.appendChild(s); return; }
+        const b = document.createElement("button"); b.type = "button"; b.className = "da-btn" + (a.disabled ? " ghost" : ""); b.textContent = a.label; b.disabled = !!a.disabled; b.onclick = () => a.run && a.run(); box.appendChild(b);
+      });
+    },
+    onPlace: (p) => {
+      runUi(p);
+      if (p.floor === "up") { $("where").textContent = "Upstairs. The EXIT is " + Math.round(p.exitDist) + " m away";
+        $("to-exit").hidden = !(p.exitDist > 150) || p.falling; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
+      if (p.floor === "garden") { $("where").textContent = "Garden"; return; }
+      const area = p.area, s = spots.find((z) => z.id === area), c = L.CIRCLES.find((z) => z.key === area);
+      $("where").textContent = s ? M.spotLabel(s) : c ? c.label : area === "arcade" ? "Arcade" : area === "escalator" ? "Escalator" : "The mall";
+    },
+    // Lie down is upstairs only. The radio bar is everywhere in the mall (Bryan, Nov 30 2026: radio everywhere) and a
+    // station keeps playing across the mall floor, the escalator rides, upstairs and the garden. No mall music.
+    onFloor: (f) => { $("lie").hidden = f !== "up"; if (f !== "up") { $("to-exit").hidden = true; $("lie").textContent = "Lie down"; } },
+    onSit: (on) => { $("sit-up").hidden = !on; },
+    // falling off the upstairs edge: the short original "do do do" tune. The radio keeps playing under it and on landing.
+    onFall: (on) => { MallMusic.fall(on); if (on) $("to-exit").hidden = true; },
+    onTrain: (on) => trainUi(on),
+    onTrainShop: (info) => promoUi(info),
+  });
+  mall.setPromos(promos);
+  window.__mall = mall; // local preview / screenshots only
+  setInterval(() => presence.update(mall.state()), 300);
+  // online count
+  const counter = makeOnlineCounter();
+  const showCount = () => { const c = counter(presence.realCount()); $("online").textContent = "Online now: " + c.shown;
+    if (admin) { $("online-real").hidden = false; $("online-real").textContent = "Really online: " + c.real + " (only you see this)"; } };
+  window.__mallCount = { counter, refresh: showCount }; // local preview / screenshots only
+  showCount(); setInterval(showCount, 2000);
+  if (!sessionStorage.getItem("desksMall.picked") || qs.get("pick") === "1") { await picker(); sessionStorage.setItem("desksMall.picked", "1"); }
+}
+
+// ---- controls ----
+// Walk joystick: the office round stick (office3d.js: pointer capture, knob follows the finger, dx/max, dy/max,
+// camera-relative walk). Bryan t1044u: it was too fast and easy to drag off, so it has resistance:
+// pointer capture keeps the stick if the finger slides outside the circle, a dead zone + ease-in curve means a
+// light touch barely moves you, and a full pull walks at the mall's top speed (2.4, under the office's 2.6).
+{
+  const joy = $("joy"), knob = $("knob"); let jid = null;
+  const DEAD = 0.2, CURVE = 1.8;
+  const shape = (m) => (m <= DEAD ? 0 : Math.pow((m - DEAD) / (1 - DEAD), CURVE));
+  const set = (x, y) => { if (mall) { mall.padMove.f = -y; mall.padMove.s = x; } };
+  const jmove = (e) => { const r = joy.getBoundingClientRect(); let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2); const m = Math.hypot(dx, dy), max = r.width / 2 - 8;
+    if (m > max) { dx *= max / m; dy *= max / m; } const k = Math.min(1, m / max), v = shape(k), l = Math.hypot(dx, dy) || 1;
+    set((dx / l) * v, (dy / l) * v); knob.style.transform = `translate(${dx}px,${dy}px)`; };
+  const jend = (e) => { if (e && e.pointerId !== jid) return; jid = null; set(0, 0); knob.style.transform = ""; joy.classList.remove("held"); };
+  joy.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); jid = e.pointerId; try { joy.setPointerCapture(e.pointerId); } catch (_) {} joy.classList.add("held"); jmove(e); });
+  joy.addEventListener("pointermove", (e) => { if (e.pointerId === jid) { e.stopPropagation(); jmove(e); } });
+  joy.addEventListener("pointerup", jend); joy.addEventListener("pointercancel", jend); joy.addEventListener("lostpointercapture", jend);
+  window.__mallJoy = { shape, DEAD, CURVE }; // local preview / screenshots only
+}
+// First / third person (same 3rd/1st button as the office party camera). Remembered on this phone.
+{
+  const CAM_KEY = "desksMall.cam", b = $("b-cam");
+  const setCam = (m) => { const mode = m === "third" ? "third" : "first"; try { localStorage.setItem(CAM_KEY, mode); } catch (e) {} mall && mall.setCam(mode); b.textContent = mode === "third" ? "1st" : "3rd"; };
+  let saved = "first"; try { saved = localStorage.getItem(CAM_KEY) === "third" ? "third" : "first"; } catch (e) {}
+  setCam(saved); b.onclick = () => setCam(mall && mall.cam === "third" ? "first" : "third");
+}
+// No background music (Bryan, Nov 30 2026). The first real tap / key only readies the audio context for the fall tune.
+{
+  const go = () => MallMusic.start();
+  ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, go, { capture: true, passive: true }));
+  window.__mallMusic = MallMusic; // local preview / screenshots only
+}
+$("b-av").onclick = () => picker();
+const panels = ["p-map", "p-list"];
+const toggle = (id) => panels.forEach((p) => { $(p).hidden = p === id ? !$(p).hidden : true; if (p === "p-map" && !$(p).hidden) drawMap(); });
+$("b-map").onclick = () => toggle("p-map"); $("b-list").onclick = () => toggle("p-list");
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (b.closest(".panel").hidden = true)));
+
+// ---- list: walk there, or tap to appear in front of it ----
+function drawList() {
+  if (!mall) return;
+  const groups = ["Mall", ...L.CIRCLES.map((c) => c.label), "Ways out"], box = $("plist"); box.innerHTML = "";
+  groups.forEach((g) => {
+    const items = mall.places.filter((p) => p.group === g); if (!items.length) return;
+    const h = document.createElement("h3"); h.textContent = g; box.appendChild(h);
+    items.forEach((p) => { const b = document.createElement("button"); b.type = "button";
+      const sp = p.spot ? spots.find((z) => z.id === p.spot.id) : null, look = sp ? looks.get(sp.id) : null;
+      b.innerHTML = esc(p.label) + (sp ? (sp.owner ? (look && look.bannerText ? ' <span class="empty">&middot; ' + esc(look.bannerText) + "</span>" : "") : ' <span class="empty">(empty)</span>') : "");
+      b.onclick = () => { mall.teleport(p.key); $("p-list").hidden = true; }; box.appendChild(b); });
+  });
+}
+drawList();
+
+// ---- map: drawn from the same floor plan as the 3D mall ----
+let mapXf = null;
+function drawMap() {
+  const cv = $("map-cv"), g = cv.getContext("2d"), W = cv.width, Hh = cv.height; g.clearRect(0, 0, W, Hh);
+  if (mall && mall.floor === "up") { g.fillStyle = "#cfe0f2"; g.fillRect(0, 0, W, Hh); g.fillStyle = "#fff"; g.beginPath(); g.arc(W / 2, Hh / 2, W * 0.44, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 3; g.stroke();
+    g.fillStyle = "#3A4A33"; g.font = "bold 22px system-ui"; g.textAlign = "center"; g.fillText("Upstairs: the EXIT is in the middle", W / 2, 40);
+    const st = mall.state(), k = (W * 0.44) / mall.DISC; g.fillStyle = "#3A4A33"; g.fillRect(W / 2 - 8, Hh / 2 - 8, 16, 16); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(W / 2 + st.x * k, Hh / 2 + st.z * k, 8, 0, 7); g.fill(); return; }
+  const geoms = mall ? mall.geoms : L.CIRCLES.map(L.circleGeom);
+  let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+  geoms.forEach((q) => q.outer.forEach(([x, z]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }));
+  minz = Math.min(minz, -12); maxz = Math.max(maxz, 12);
+  const s = Math.min((W - 40) / (maxx - minx), (Hh - 40) / (maxz - minz)), ox = W / 2 - s * (minx + maxx) / 2, oz = Hh / 2 - s * (minz + maxz) / 2;
+  const P = (p) => [ox + p[0] * s, oz + p[1] * s]; mapXf = { s, ox, oz };
+  const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 2; g.stroke(); };
+  poly(L.hubPoly(), "#d8cfbd");
+  [L.ARCADE, L.ESCALATOR].forEach((R) => poly(L.roomOff(R).poly, "#b08a62"));
+  geoms.forEach((q) => { poly([q.corr.hubL, q.corr.hubR, q.corr.entR, q.corr.entL], "#8fa283"); poly(q.inner, "#d8cfbd");
+    q.shops.forEach((sh) => { const sp = spots.find((z) => z.id === sh.id); poly([sh.a, sh.b, sh.ob, sh.oa], sp && sp.owner ? "#A6B89A" : "#b08a62");
+      const c = P([(sh.a[0] + sh.b[0] + sh.oa[0] + sh.ob[0]) / 4, (sh.a[1] + sh.b[1] + sh.oa[1] + sh.ob[1]) / 4]); g.fillStyle = "#1A1A18"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(sh.num), c[0], c[1]); });
+    const [cx, cz] = P(q.center); g.fillStyle = "#3A4A33"; g.font = "bold 18px Georgia, serif"; g.fillText(q.C.label, cx, cz); });
+  { const S = L.STAGE; poly([[S.x - S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z + S.d / 2], [S.x - S.w / 2, S.z + S.d / 2]], "#9a7653");
+    L.BENCHES.forEach((b) => poly([[b.x0, b.z - 0.25], [b.x1, b.z - 0.25], [b.x1, b.z + 0.25], [b.x0, b.z + 0.25]], "#c9a57a"));
+    const [sx, sy] = P([S.x, S.z]); g.fillStyle = "#F1EDE2"; g.font = "bold 13px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Stage", sx, sy); }
+  g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
+  g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
+  [[L.ARCADE, "Arcade"], [L.ESCALATOR, "Escalator"]].forEach(([R, t]) => { const r = L.roomOff(R), [x, y] = P(r.at(R.d / 2, 0)); g.fillText(t, x, y); });
+  { const r = L.roomOff(L.ESCALATOR), [x, y] = P(r.at(-1.2, L.GARDEN_DOORS.offset)); g.fillText("Garden", x, y); }
+  { const [x, y] = P([0, 8.2]); g.fillText("Doors: Desks / Gremlin World / Employee office", x, y + 22); }
+  if (mall && mall.floor === "mall") { const st = mall.state(), [x, y] = P([st.x, st.z]); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.stroke();
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(st.yaw) * 22, y - Math.cos(st.yaw) * 22); g.lineWidth = 4; g.stroke(); g.fillStyle = "#1A1A18"; g.fillText("You", x, y - 18); }
+}
+$("map-cv").addEventListener("click", (e) => {
+  if (!mall || !mapXf || mall.floor !== "mall") return; const r = e.target.getBoundingClientRect(), k = e.target.width / r.width;
+  const x = ((e.clientX - r.left) * k - mapXf.ox) / mapXf.s, z = ((e.clientY - r.top) * k - mapXf.oz) / mapXf.s;
+  let best = null, bd = 4; mall.places.forEach((p) => { if (p.floor && p.floor !== "mall") return; const sp = p.spot; const c = sp ? [(sp.a[0] + sp.b[0] + sp.oa[0] + sp.ob[0]) / 4, (sp.a[1] + sp.b[1] + sp.oa[1] + sp.ob[1]) / 4] : [p.x, p.z]; const d = Math.hypot(c[0] - x, c[1] - z); if (d < bd) { bd = d; best = p; } });
+  if (best) { mall.teleport(best.key); drawMap(); }
+});
+setInterval(() => { if (!$("p-map").hidden) drawMap(); }, 500);
+
+// ---- lie down (upstairs only) + the radio bar (the whole mall: floor, rides, upstairs, garden) ----
+let playing = null;
+function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; }
+function buildStations() {
+  const box = $("stations"); box.innerHTML = "";
+  (window.DESKS_MALL_STATIONS || []).forEach((st) => {
+    const d = document.createElement("div"); d.className = "st";
+    if (st.src) { d.innerHTML = "<b>" + esc(st.name) + "</b>"; const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = st.src;
+      au.addEventListener("play", () => { document.querySelectorAll("#stations audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; });
+      d.appendChild(au); }
+    else d.innerHTML = '<span class="nc"><b>' + esc(st.name) + "</b>: not connected yet</span>";
+    box.appendChild(d);
+  });
+}
+buildStations();
+function radioOpen(on) { const r = $("p-listen"); r.classList.toggle("open", !!on); $("radio-bar").setAttribute("aria-expanded", String(!!on)); }
+$("radio-bar").onclick = () => radioOpen(!$("p-listen").classList.contains("open"));
+// Get up does NOT stop the radio (Bryan t1037u). Only leaving the mall page does.
+// Entering the mall starts LTBR Ambient (the station already in stations.js). If the browser blocks autoplay, it stays
+// the ready station and starts on the first tap / key. Leaving the page stops the radio.
+if (mall) {
+  $("p-listen").hidden = false;
+  const AUTO_SRC = "https://stream.ltbr.fm/ambient-nodj";
+  const auto = [...document.querySelectorAll("#stations audio")].find((a) => a.src === AUTO_SRC);
+  if (auto) {
+    auto.preload = "auto"; let tries = 0;
+    const kick = () => { if (playing || tries > 1) return; tries++; const p = auto.play(); if (p && p.catch) p.catch(() => {}); };
+    const once = () => { ["pointerdown", "keydown", "touchend"].forEach((t) => document.removeEventListener(t, once, true)); if (auto.paused && !playing) kick(); };
+    const p = auto.play(); tries = 1;
+    if (p && p.catch) p.catch(() => { ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, once, true)); });
+    window.__mallRadioAuto = auto; // local preview / screenshots only
+  }
+  addEventListener("pagehide", stopAudio);
+}
+$("sit-up").onclick = () => { if (mall) mall.getUp(); };
+$("to-exit").onclick = () => { if (!mall) return; mall.backToExit(); $("lie").textContent = "Lie down"; $("to-exit").hidden = true; };
+$("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lying); $("lie").textContent = on ? "Get up" : "Lie down"; };
+
+// ---- Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs and in the garden. Upstairs, past 1,000 m it
+// switches off by itself ("No more running this far.") and can't come back on until you're inside 1,000 m again. ----
+var runWas = false, runNoteT = 0; // var (not let): onPlace can run while the avatar picker is still open above
+function runNote() { $("run-note").hidden = false; clearTimeout(runNoteT); runNoteT = setTimeout(() => { $("run-note").hidden = true; }, 5000); }
+function runUi(p) {
+  const far0 = p.floor === "up" && p.exitDist >= (mall ? mall.RUN_LIMIT : 1000);
+  const zone = (p.floor === "up" || p.floor === "garden") && !p.falling && (p.runOK || far0), far = far0; // runOK is false on the escalator, lying down, on the train
+  $("run").hidden = !zone;
+  if (!zone) { $("run-note").hidden = true; }
+  if (runWas && !p.running && far) runNote();
+  $("run").setAttribute("aria-pressed", String(!!p.running)); $("run").setAttribute("aria-disabled", String(!!far));
+  runWas = !!p.running;
+}
+$("run").onclick = () => {
+  if (!mall) return; if ($("run").getAttribute("aria-disabled") === "true") { runNote(); return; }
+  const on = mall.setRun(!mall.running); runWas = on; $("run").setAttribute("aria-pressed", String(on));
+};
+
+// ---- the Grimble tour train ----
+function trainUi(on) {
+  document.body.classList.toggle("on-train", !!on); $("hud-train").hidden = !on; $("p-stops").hidden = true; $("t-stop").hidden = true;
+  if (on) { panels.forEach((id) => { $(id).hidden = true; }); } else promoUi(null);
+}
+function drawStops() {
+  const box = $("stops"); box.innerHTML = "";
+  mall.trainStops().forEach((st) => { const b = document.createElement("button"); b.type = "button"; b.textContent = st.label; b.disabled = st.passed; b.setAttribute("aria-pressed", String(st.picked));
+    b.onclick = () => { if (mall.trainGetOff(st.key)) { $("t-stop").textContent = st.label; $("t-stop").hidden = false; } $("p-stops").hidden = true; }; box.appendChild(b); });
+  const all = document.createElement("button"); all.type = "button"; all.textContent = "Ride the whole loop";
+  all.onclick = () => { mall.trainGetOff(null); $("t-stop").hidden = true; $("p-stops").hidden = true; }; box.appendChild(all);
+}
+$("t-off").onclick = () => { if (!mall) return; const p = $("p-stops"); if (p.hidden) drawStops(); p.hidden = !p.hidden; };
+var promoSpot = null;
+function promoUi(info) {
+  promoSpot = info ? info.spotId : null; const card = $("t-promo");
+  if (!info) { card.hidden = true; return; }
+  const sp = spots.find((z) => z.id === info.spotId);
+  $("t-promo-h").innerHTML = esc(sp ? M.spotLabel(sp) : "") + (info.promo.test ? '<span class="tag-test">TEST</span>' : "");
+  $("t-promo-txt").textContent = info.promo.text; card.hidden = false;
+}
+$("t-more").onclick = () => { if (!mall || !promoSpot) return; const id = promoSpot; if (mall.trainHearMore(id)) openShopScreen(id); };
+
+// ---- the shop screen ("Stay here and hear more"): what the owner set up. Every link opens in a new window.
+// The radio pauses while their podcast episode plays and picks up again when it stops. ----
+var podcastHeld = null;
+function hostOf(u) { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return u; } }
+function radioResume() { const a = podcastHeld; podcastHeld = null; if (a) { const p = a.play(); if (p && p.catch) p.catch(() => {}); } }
+async function openShopScreen(spotId) {
+  const sp = spots.find((z) => z.id === spotId); if (!sp) return;
+  const scr = sp.owner ? await M.api.shopScreen(sp.owner) : null, body = $("m-shop-body"); body.innerHTML = "";
+  $("m-shop-h").textContent = M.spotLabel(sp);
+  if (!scr) { /* nothing set up: the screen stays blank */ }
+  else {
+    if (scr.podcast) {
+      const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = scr.podcast; au.id = "shop-podcast";
+      au.addEventListener("play", () => { const on = [...document.querySelectorAll("#stations audio")].find((a) => !a.paused); if (on) { podcastHeld = on; on.pause(); } });
+      au.addEventListener("pause", radioResume); au.addEventListener("ended", radioResume); body.appendChild(au); }
+    const links = document.createElement("div"); links.className = "links";
+    const add = (url, label) => { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label || hostOf(url); links.appendChild(a); };
+    if (scr.website) add(scr.website, hostOf(scr.website));
+    (scr.links || []).forEach((l) => add(l.url, l.label));
+    if (links.children.length) body.appendChild(links);
+  }
+  $("m-shop").hidden = false;
+}
+function closeShopScreen() { const au = $("shop-podcast"); if (au) au.pause(); $("m-shop").hidden = true; $("m-shop-body").innerHTML = ""; }
+$("m-shop-x").onclick = closeShopScreen;
+// if a radio station is started while the podcast plays, the podcast stops
+document.addEventListener("play", (e) => { if (e.target && e.target.closest && e.target.closest("#stations")) { const au = $("shop-podcast"); if (au && !au.paused) { podcastHeld = null; au.pause(); } } }, true);
+window.__mallTrain = { openShopScreen, promos, loadPromos }; // local preview / screenshots only

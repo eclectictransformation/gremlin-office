@@ -14,9 +14,15 @@
 #run[aria-disabled="true"]{opacity:.55}
 #run-note{background:#8a2d1d;color:#fff;border-color:#1A1A18}
 body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #lie, body.on-train #sit-up, body.on-train #to-exit, body.on-train #run, body.on-train #p-map, body.on-train #p-list{display:none!important}
-#hud-train{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));display:flex;gap:.4rem;align-items:center;z-index:30}
+#hud-train{position:fixed;left:50%;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top));display:flex;gap:.4rem;align-items:center;z-index:32}
 #hud-train[hidden]{display:none}
-#p-stops .plist button[aria-pressed="true"]{background:#A6B89A}
+#t-disembark{font-size:1.05rem;padding:.55rem 1.3rem;background:#8a2d1d;color:#fff;border-color:#1A1A18;animation:t-flash 1s steps(2,jump-none) infinite}
+@keyframes t-flash{0%{background:#8a2d1d;color:#fff}100%{background:#f3d98b;color:#1A1A18}}
+@media (prefers-reduced-motion:reduce){#t-disembark{animation-duration:2s}}
+@media (max-width:560px){body.on-train #hud-tl .chip{display:none!important}#hud-train{top:calc(max(12px,env(safe-area-inset-top)) + 58px)}}
+#m-rules .card{max-width:24rem}
+#m-rules p{margin:.2rem 0 .8rem;font-size:1.02rem;line-height:1.45}
+#t-promo .t-btns{display:flex;gap:.5rem;flex-wrap:wrap}
 #t-promo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));width:min(26rem,calc(100vw - 24px));background:#F1EDE2;border:2px solid #1A1A18;border-radius:14px;box-shadow:3px 3px 0 #54664A;padding:.75rem .9rem;z-index:31}
 #t-promo[hidden]{display:none}
 #t-promo h3{margin:0 0 .25rem;font:700 1.05rem Georgia,serif;color:#3A4A33}
@@ -105,21 +111,22 @@ body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #l
   </div>
 </div>
 
-<!-- The Grimble tour train: on board, "Get off here" picks a stop. -->
+<!-- The Grimble tour train: a flashing Disembark button top centre while you ride (Bryan t1118u) -->
 <div id="hud-train" hidden>
-  <span class="chip" id="t-stop" hidden></span>
-  <button class="da-btn" type="button" id="t-off" aria-controls="p-stops">Get off here</button>
+  <button class="da-btn" type="button" id="t-disembark">Disembark</button>
 </div>
-<section class="panel" id="p-stops" hidden aria-labelledby="p-stops-h">
-  <button class="da-btn ghost x" type="button" data-close>Close</button>
-  <h2 id="p-stops-h">Get off here</h2>
-  <div class="plist" id="stops"></div>
-</section>
-<!-- A shop's approved promo, while the train slows in front of it -->
+<!-- The train rules, when you get on (Bryan's words, t1118u) -->
+<div class="modal" id="m-rules" hidden role="dialog" aria-modal="true" aria-label="Train rules">
+  <div class="card">
+    <p id="m-rules-txt">Keep all hands, limbs, and tentacles inside at all times. You can get off the train at any time. If you want to visit any shop, there will be a chance in front of every station.</p>
+    <p style="margin:0"><button class="da-btn" type="button" id="m-rules-ok">OK</button></p>
+  </div>
+</div>
+<!-- At each shop stop: its approved promo (if any) and two buttons -->
 <section id="t-promo" hidden aria-live="polite">
   <h3 id="t-promo-h"></h3>
   <p id="t-promo-txt"></p>
-  <button class="da-btn" type="button" id="t-more">Stay here and hear more</button>
+  <div class="t-btns"><button class="da-btn" type="button" id="t-more">Stay here and hear more</button><button class="da-btn ghost" type="button" id="t-getoff">Get off here</button></div>
 </section>
 <!-- The shop screen: whatever the owner set up (intro podcast episode, website, other links). Links open in a new window. -->
 <div class="modal" id="m-shop" hidden role="dialog" aria-modal="true" aria-labelledby="m-shop-h">

@@ -207,8 +207,50 @@
     adminForgetPerson: async function () { /* live: the admin-person edge function empties their spot (mall_spots.owner on delete set null) */ }
   };
 
+  /* Live train promos (Bryan t1119u): the spots, train promos, shop screens, approval and "Post without approval" use
+     the eclectic-desks database (20261130150000_desks_train_promos.sql, applied Nov 30 2026). Everything else in the mall
+     stays inert on live and MALL_LIVE stays false. RLS: visitors only ever get approved copy; owners see their own
+     waiting change; only Bryan (admin + two-step code) approves, takes down, assigns spots or flips the switch. */
+  function cl() { var a = A(); return a && a.client ? a.client() : Promise.reject(new Error("Not connected to Desks.")); }
+  async function q(p) { var r = await p; if (r.error) throw new Error(r.error.message); return r.data; }
+  var showingP = null;
+  function showing() { if (!showingP) showingP = cl().then(function (c) { return q(c.rpc("mall_train_promos_showing")); }).then(function (rows) { var m = {}; (rows || []).forEach(function (r) { m[r.owner] = r.text; }); return m; }).catch(function () { return {}; }); return showingP; }
+  async function myId() { var me = await A().ready; if (!me || !me.user_id) throw new Error("Sign in first."); return me.user_id; }
+  async function amTrusted(c, id) { var r = await q(c.from("mall_post_without_approval").select("owner").eq("owner", id).maybeSingle()); return !!r; }
+  var liveTrain = Object.assign({}, inert, {
+    spots: async function () {
+      try { var c = await cl(), rows = await q(c.from("mall_spots").select("id,owner")), by = {}; (rows || []).forEach(function (r) { by[r.id] = r.owner; });
+        return spotsSeed().map(function (z) { z.owner = by[z.id] || null; return z; }); } catch (e) { return spotsSeed(); }
+    },
+    adminSetSpot: async function (spotId, userId) { var c = await cl(); await q(c.rpc("admin_set_mall_spot", { p_spot: spotId, p_owner: userId || null })); },
+    trainPromo: async function (ownerId) { var m = await showing(); return m[ownerId] ? { text: m[ownerId], test: false } : null; },
+    myTrainPromo: async function () {
+      var c = await cl(), id = await myId(), r = await q(c.from("mall_train_promos").select("text,pending").eq("owner", id).maybeSingle());
+      return { text: (r && r.text) || "", pending: r && r.pending != null ? r.pending : null, trusted: await amTrusted(c, id) };
+    },
+    saveTrainPromo: async function (text) { var c = await cl(); var st = await q(c.rpc("mall_save_train_promo", { p_text: String(text || "").trim().slice(0, PROMO_MAX) })); showingP = null; return { status: st }; },
+    shopScreen: async function (ownerId) { var c = await cl(), s = await q(c.rpc("mall_shop_screen_showing", { p_owner: ownerId })); s = s ? cleanScreen(s) : null; return s && !emptyScreen(s) ? s : null; },
+    myShopScreen: async function () {
+      var c = await cl(), id = await myId(), r = await q(c.from("mall_shop_screens").select("live,pending").eq("owner", id).maybeSingle());
+      return { live: cleanScreen((r && r.live) || {}), pending: r && r.pending ? cleanScreen(r.pending) : null, trusted: await amTrusted(c, id) };
+    },
+    saveShopScreen: async function (o) { var c = await cl(); return { status: await q(c.rpc("mall_save_shop_screen", { p_screen: cleanScreen(o) })) }; },
+    adminTrainQueue: async function () {
+      var me = await A().ready; if (!isAdmin(me)) return [];
+      var c = await cl(), ps = await q(c.from("mall_train_promos").select("owner,text,pending")), ss = await q(c.from("mall_shop_screens").select("owner,live,pending")), out = [];
+      (ps || []).forEach(function (p) { if (p.pending != null || p.text) out.push({ owner: p.owner, kind: "promo", live: p.text || "", pending: p.pending, test: false }); });
+      (ss || []).forEach(function (s) { var lv = s.live ? cleanScreen(s.live) : null; if (s.pending || (lv && !emptyScreen(lv))) out.push({ owner: s.owner, kind: "screen", live: lv, pending: s.pending ? cleanScreen(s.pending) : null }); });
+      return out;
+    },
+    adminShowTrain: async function (ownerId, kind) { var c = await cl(); await q(c.rpc("admin_show_train", { p_owner: ownerId, p_kind: kind })); showingP = null; },
+    adminTakeDownTrain: async function (ownerId, kind) { var c = await cl(); await q(c.rpc("admin_take_down_train", { p_owner: ownerId, p_kind: kind })); showingP = null; },
+    trusted: async function () { var me = await A().ready; if (!isAdmin(me)) return {}; var c = await cl(), rows = await q(c.from("mall_post_without_approval").select("owner")), m = {}; (rows || []).forEach(function (r) { m[r.owner] = true; }); return m; },
+    adminSetPostWithoutApproval: async function (ownerId, on) { var c = await cl(); await q(c.rpc("admin_set_post_without_approval", { p_owner: ownerId, p_on: !!on })); }
+  });
+
   window.DesksMall = {
-    api: live() ? inert : mock, /* MALL_LIVE: a live adapter gets written only after the SQL is applied */
+    api: live() ? liveTrain : mock, /* MALL_LIVE stays false: on live only the train-promo pieces + spots read/write the database */
+    trainLive: live(),
     liveReady: MALL_LIVE,
     isLocal: !live(), CIRCLES: CIRCLES, DESK_TYPES: DESK_TYPES, MAX_HANGINGS: MAX_HANGINGS, MAX_SHOP_ITEMS: MAX_SHOP_ITEMS, PROMO_MAX: PROMO_MAX, MAX_LINKS: MAX_LINKS,
     isAdmin: isAdmin, isEmployee: isEmployee, officeAccess: officeAccess, isSponsor: isSponsor, walkTarget: walkTarget,
