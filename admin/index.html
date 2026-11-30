@@ -19,6 +19,9 @@
 <script src="../learn/learn-state.js"></script>
 <script src="../learn/learn-data.js"></script>
 <script src="../learn/admin-tab.js"></script>
+<script src="../access/mall-store.js"></script>
+<script src="../access/walk-in.js"></script>
+<script src="mall-tab.js"></script>
 </head>
 <body>
 <main class="wrap wide da-bar-slot">
@@ -37,6 +40,7 @@
       <button class="tab" role="tab" data-tab="parks" aria-selected="false" type="button">Parks <span id="pn"></span></button>
       <button class="tab" role="tab" data-tab="leads" aria-selected="false" type="button">Business tools leads <span id="ln"></span></button>
       <button class="tab" role="tab" data-tab="learn" aria-selected="false" type="button">Learn</button>
+      <button class="tab" role="tab" data-tab="mall" aria-selected="false" type="button">Mall &amp; accounts</button>
       <button class="tab" role="tab" data-tab="settings" aria-selected="false" type="button">Settings</button>
     </div>
     <section class="card" id="panel" aria-live="polite"></section>
@@ -454,6 +458,11 @@
     if (tab === "learn") {
       if (window.DesksLearnAdmin) await window.DesksLearnAdmin.draw(p);
       else p.innerHTML = "<h2>Learn</h2><p>The Learn controls could not be loaded.</p>";
+      return;
+    }
+    if (tab === "mall") {
+      if (window.DesksMallAdmin) await window.DesksMallAdmin.draw(p, draw);
+      else p.innerHTML = "<h2>Mall &amp; accounts</h2><p>The mall controls could not be loaded.</p>";
       return;
     }
     if (tab === "settings") {

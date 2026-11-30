@@ -110,7 +110,7 @@
     var add = root.querySelector("#cats-add-sample"); if (add) add.onclick = async function () { await a.api.adminAddSample(); redraw(); };
     var clr = root.querySelector("#cats-clear-samples"); if (clr) clr.onclick = async function () { await a.api.adminClearSamples(); redraw(); };
     root.querySelectorAll("[data-preview-as]").forEach(function (b) {
-      b.onclick = async function () { await a.api.previewSignInAs(b.dataset.previewAs); location.href = (a.root || "../") + "access/my-access/"; };
+      b.onclick = async function () { await a.api.previewSignInAs(b.dataset.previewAs); location.href = (a.root || "../") + "sponsor-wing/"; };
     });
   }
 

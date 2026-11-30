@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sponsor Wing &middot; The Gremlin Desks</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../access/page.css">
+<link rel="stylesheet" href="../access/access.css">
+<style>
+/* Plain, empty section. No artwork, furniture, or room design: Bryan will design the rooms later. */
+.hall{border:2px dashed #3A4A33;border-radius:10px;min-height:14rem;display:flex;align-items:center;justify-content:center;text-align:center;padding:2rem;background:#FBF7EC;margin:1rem 0}
+.hall p{max-width:34rem;margin:.3rem auto}
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media (max-width:700px){.ways{grid-template-columns:1fr}}
+.way{border:2px solid #1A1A18;border-radius:10px;padding:1rem;background:#F1EDE2}
+.way h3{margin:.1rem 0 .4rem}
+.closed{color:#8a2d1d;font-weight:700}
+</style>
+<script src="../access/config.js"></script>
+<script src="../access/access.js" data-root="../" data-bar="off"></script>
+<script src="../access/categories.js"></script>
+</head>
+<body>
+<main class="wrap wide">
+  <p class="crumb"><a href="../">&larr; Back to the Gremlin Desks</a></p>
+  <h1>Sponsor Wing</h1>
+  <div id="out" aria-live="polite">Opening&hellip;</div>
+  <p class="small">This wing belongs to the employee Desks office. It is its own place. It is not the Gremlin Wing behind the GREMLINS ONLY door, and it is not in the painted office that Gremlin World uses.</p>
+</main>
+<script>
+(async function () {
+  var A = window.DesksAccess, C = window.DesksAccessCats, me = await A.ready, cats = await C.mine(), door = await C.officeDoor();
+  var out = document.getElementById("out");
+  if (!C.can(me, "sponsor_wing", cats)) {
+    out.innerHTML = "<section class=\"card\"><h2>This wing is for sponsors</h2><p>Bryan opens it for a sponsor's Desks account with the Sponsor switch.</p></section>" +
+      "<p class=\"row\"><a class=\"da-btn ghost\" href=\"../world.html\">Gremlin World is open to everyone</a></p>";
+    return;
+  }
+  var canOffice = C.can(me, "employee_office_visit", cats, door), admin = me.role === "admin";
+  var office = canOffice
+    ? "<p>" + (admin && !door ? "The sponsor door is closed for sponsors right now." : "The door is open.") + "</p><p class=\"small\">A visitor look into the employee office is not built yet. The staff office still uses Clock in.</p>"
+    : "<p class=\"closed\">The door to the employee office is closed.</p><p class=\"small\">Bryan opens or closes this door.</p>";
+  out.innerHTML = "<div class=\"hall\"><div><h2>This wing is empty for now</h2><p>No sponsor rooms yet. Each sponsor will get their own room here once Bryan designs them.</p></div></div>" +
+    "<div class=\"ways\">" +
+    "<div class=\"way\" id=\"way-world\"><h3>Gremlin World</h3><p>Sponsors can always go into Gremlin World.</p><p><a class=\"da-btn\" href=\"../world.html\">Enter Gremlin World</a></p><p class=\"small\">Opens the existing Gremlin World.</p></div>" +
+    "<div class=\"way\" id=\"way-office\"><h3>Employee office</h3>" + office + "</div>" +
+    "</div>";
+})();
+</script>
+</body>
+</html>

@@ -441,7 +441,7 @@ button.door { width: 100%; }
 
 @media (min-width: 800px) {
   .doors {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr); /* four doors, two by two */
     gap: 1.15rem;
   }
   .tiles {

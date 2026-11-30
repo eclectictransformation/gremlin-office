@@ -11,6 +11,16 @@
   /* ------------------------------------------------------------------ */
   var EXPLORE_TILES = [
     {
+      /* Bryan t1022u/t1026u: top of Here to explore. His copy only. No kicker given, so none is shown. Anyone can walk the mall. */
+      id: "mall",
+      enabled: true,
+      title: "Mall",
+      blurb: "Take a wander around something a little bit different, a way to see who supports the platform, listen to some music, maybe look at some clouds.",
+      href: "sponsor-wing/",
+      action: "Walk into the mall",
+      badge: "Open to everyone"
+    },
+    {
       id: "gremlin_world",
       enabled: true,
       kicker: "The world",
@@ -41,8 +51,9 @@
       badge: "Open to everyone"
     },
     {
+      /* Moved to its own door on the main welcome ("Here to learn"), so this tile is off. */
       id: "learn",
-      enabled: true,
+      enabled: false,
       kicker: "Learn",
       title: "or are you here to learn?",
       blurb: "A quiet corner for education topics, workshops, and resources.",
@@ -224,6 +235,7 @@
     return m ? m[1].toLowerCase() : "";
   }
   function setDoor(id, replace) {
+    if (id === "learn") { location.href = "learn/"; return; } /* the fourth door opens Learn (its own renovation switch still applies) */
     var next = (id && id !== "doors") ? ("?door=" + encodeURIComponent(id)) : (location.pathname.split("?")[0] ? location.pathname : "./");
     if (!id || id === "doors") next = location.pathname || "./";
     else next = "?door=" + encodeURIComponent(id);
@@ -384,7 +396,7 @@
       var kind = t.badgeKind || (t.soon ? "soon" : "open");
       var html = "";
       if (t.badge) html += '<span class="badge ' + esc(kind) + '">' + esc(t.badge) + "</span>";
-      html += '<p class="door-kicker">' + esc(t.kicker) + "</p>";
+      if (t.kicker) html += '<p class="door-kicker">' + esc(t.kicker) + "</p>";
       html += "<h2>" + esc(t.title) + "</h2>";
       html += '<p class="blurb">' + esc(t.blurb) + "</p>";
       html += '<span class="enter">' + esc(t.action || "Open") + "</span>";
@@ -445,6 +457,7 @@
     else if (door === "client-preform") goSub("client-preform", "Quick pre-form");
     else if (door === "explore") goExplore();
     else if (door === "business") goBusiness();
+    else if (door === "learn") location.replace("learn/");
     else goDoors(true);
   }
 

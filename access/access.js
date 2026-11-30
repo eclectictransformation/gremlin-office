@@ -15,19 +15,16 @@
   var ROOT = root();
 
   /* ------------------------------------------------------------------ mock backend (prototype) */
-  var MK = "desksAccess.mock.v2", MS = "desksAccess.mockSession.v1";
+  var MK = "desksAccess.mock.v4-mall-local", MS = "desksAccess.mockSession.v1";
   function seed() {
     var now = Date.now(), d = function (h) { return new Date(now - h * 3600e3).toISOString(); };
     return {
+      /* Local mall preview: Bryan only. No invented people are kept in the store.
+         Sample people are added from the Access page, labeled "Sample, replace me" or "example". */
       users: [
-        { id: "u-bryan", email: "bryan@eclectictransformation.com", name: "Bryan", kind: "admin", status: "approved", areas: [], created: d(900) },
-        { id: "u-theo", email: "theo.marsh@example.com", name: "Theo Marsh", kind: "member", status: "approved", areas: ["gremlin_world", "recipe_shelf", "wren_room", "saji_room", "send_tickets"], note: "Friend from the Thursday class. Building a site for my bike repair stand.", bp: { level: "basic" }, created: d(70) },
-        { id: "u-rosa", email: "rosa.l@example.com", name: "Rosa Lindqvist", kind: "member", status: "pending", areas: [], note: "I make small-batch ceramics and want a simple shop page.", created: d(5) },
-        { id: "u-dana", email: "dana.o@example.com", name: "Dana Okafor", kind: "member", status: "pending", areas: [], note: "Saw the Desks at the open house. Curious about Saji.", created: d(26) }
+        { id: "u-bryan", email: "bryan@eclectictransformation.com", name: "Bryan", kind: "admin", status: "approved", areas: [], created: d(900) }
       ],
-      tickets: [
-        { id: 1, user: "u-theo", room: "wren", subject: "Booking page for my repair stand", body: "Saji helped me sort my notes. I'd like a one-page site with hours, prices and a way to book a tune-up.", status: "new", created: d(3) }
-      ]
+      tickets: []
     };
   }
   function db() { try { return JSON.parse(localStorage.getItem(MK)) || seed(); } catch (e) { return seed(); } }
@@ -44,7 +41,7 @@
     me: async function () {
       var x = db(), u = x.users.find(function (z) { return z.id === sid(); });
       var role = !u ? "guest" : u.kind === "admin" ? "admin" : u.status === "approved" ? "member" : u.status;
-      return { role: role, display_name: u ? u.name : null, areas: areasFor(u), ticket_cap: 3, cap_period: "day", tickets_used: u ? used(x, u.id) : 0, admin_needs_code: false };
+      return { role: role, user_id: u ? u.id : null, display_name: u ? u.name : null, areas: areasFor(u), cats: (u && u.status === "approved" && u.cats) || {}, account: (u && u.status === "approved" && u.account) || null, also_sponsor: !!(u && u.status === "approved" && u.also_sponsor), bp_level: u && u.bp ? u.bp.level : (u && u.kind === "member" ? "basic" : null), ticket_cap: 3, cap_period: "day", tickets_used: u ? used(x, u.id) : 0, admin_needs_code: false };
     },
     signIn: async function (email) {
       var x = db(), u = x.users.find(function (z) { return z.email.toLowerCase() === String(email).trim().toLowerCase(); });
@@ -72,18 +69,66 @@
     myTickets: async function () { var x = db(); return x.tickets.filter(function (t) { return t.user === sid(); }); },
     adminMembers: async function () {
       var x = db(); return x.users.filter(function (u) { return u.kind === "member"; })
-        .map(function (u) { return { user_id: u.id, display_name: u.name, email: u.email, intro_note: u.note, status: u.status, areas: u.areas, created_at: u.created, business_tools_interest: !!u.business_tools_interest }; })
+        .map(function (u) { return { user_id: u.id, display_name: u.name, email: u.email, intro_note: u.note, status: u.status, areas: u.areas, cats: u.cats || {}, account: u.account || null, also_sponsor: !!u.also_sponsor, sample: !!u.sample, made_by_bryan: !!u.made_by_bryan, bp_level: u.bp ? u.bp.level : "basic", created_at: u.created, business_tools_interest: !!u.business_tools_interest }; })
         .sort(function (a, b) { return (b.status === "pending") - (a.status === "pending") || Date.parse(b.created_at) - Date.parse(a.created_at); });
     },
     adminSetStatus: async function (id, s) {
       var x = db(), u = x.users.find(function (z) { return z.id === id; }); if (!u) return;
-      if (s === "approved" && u.status !== "approved") ["gremlin_world", "recipe_shelf", "wren_room", "saji_room", "send_tickets"].forEach(function (k) { if (u.areas.indexOf(k) < 0) u.areas.push(k); });
+      /* Approving does NOT grant anything, matching the live database (admin_set_member_status only sets the status). */
       u.status = s; put(x);
     },
     adminSetArea: async function (id, area, on) {
       var a = C.AREAS.find(function (z) { return z.key === area; }); if (!a || a.officeLogin) throw new Error("That area uses an Office login.");
       var x = db(), u = x.users.find(function (z) { return z.id === id; }); if (!u) return;
       u.areas = u.areas.filter(function (k) { return k !== area; }); if (on) u.areas.push(area); put(x);
+    },
+    /* Bryan's three access switches (mirrors the v6 local mock; live uses db/20261129180000_access_categories.sql). */
+    adminSetCategory: async function (id, cat, on) {
+      if (["explorer", "business_tools", "sponsor"].indexOf(cat) < 0) throw new Error("Unknown switch.");
+      var x = db(), u = x.users.find(function (z) { return z.id === id; }); if (!u || u.kind !== "member") return;
+      if (u.status !== "approved") throw new Error("Approve this account first.");
+      u.cats = Object.assign({ explorer: false, business_tools: false, sponsor: false }, u.cats || {}); u.cats[cat] = !!on;
+      if (cat === "business_tools") {
+        ["saji_room", "send_tickets"].forEach(function (k) { u.areas = u.areas.filter(function (z) { return z !== k; }); if (on) u.areas.push(k); });
+        u.bp = Object.assign({}, u.bp || {}, { level: on ? ((u.bp && u.bp.level === "full") ? "full" : "basic") : "example" });
+      }
+      put(x);
+    },
+    adminAddSample: async function () {
+      var x = db(), n = x.users.filter(function (u) { return u.sample; }).length + 1;
+      var u = { id: "u-sample-" + Math.random().toString(36).slice(2, 8), email: "sample-" + n + "@example.invalid", name: "Sample " + n + ", replace me", kind: "member", status: "approved", areas: [], cats: { explorer: false, business_tools: false, sponsor: false }, bp: { level: "example" }, note: "", sample: true, created: new Date().toISOString() };
+      x.users.push(u); put(x); return u.id;
+    },
+    adminClearSamples: async function () {
+      var x = db(), ids = x.users.filter(function (u) { return u.sample; }).map(function (u) { return u.id; });
+      x.users = x.users.filter(function (u) { return !u.sample; }); x.tickets = x.tickets.filter(function (t) { return ids.indexOf(t.user) < 0; });
+      if (ids.indexOf(sid()) > -1) sid(null); put(x); return ids.length;
+    },
+    officeDoor: async function () { var x = db(); return !!(x.settings && x.settings.sponsors_may_enter_office); },
+    adminSetOfficeDoor: async function (on) { var me = await mock.me(); if (me.role !== "admin") throw new Error("Only Bryan can change this."); var x = db(); x.settings = Object.assign({}, x.settings || {}, { sponsors_may_enter_office: !!on }); put(x); },
+    previewSignInAs: async function (id) { var x = db(); if (!x.users.some(function (u) { return u.id === id; })) throw new Error("No such sample."); sid(id); },
+    /* Mall build (local): Bryan makes the account and sets the password. The MOCK NEVER keeps the password:
+       it only checks the length and throws it away. Live needs the admin-create-account function (not written to live, see db-not-applied/). */
+    adminCreateAccount: async function (o) {
+      var me = await mock.me(); if (me.role !== "admin") throw new Error("Only Bryan can make accounts.");
+      var name = String(o.name || "").trim().slice(0, 60), email = String(o.email || "").trim().toLowerCase(), kind = o.account;
+      if (!name) throw new Error("Type their name."); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Type their email.");
+      if (["employee", "sponsor"].indexOf(kind) < 0) throw new Error("Pick Employee or Sponsor.");
+      if (String(o.password || "").length < 8) throw new Error("The password needs at least 8 characters.");
+      var x = db(); if (x.users.some(function (z) { return z.email === email; })) throw new Error("There's already an account for that email.");
+      var u = { id: "u-" + Math.random().toString(36).slice(2, 9), email: email, name: name, kind: "member", status: "approved", areas: [], account: kind, also_sponsor: false,
+        cats: { explorer: false, business_tools: false, sponsor: kind === "sponsor" }, bp: { level: "example" }, note: "", made_by_bryan: true, sample: !!o.sample, created: new Date().toISOString() };
+      x.users.push(u); put(x); return u.id; /* o.password is not stored anywhere */
+    },
+    adminSetAccount: async function (id, kind) {
+      var x = db(), u = x.users.find(function (z) { return z.id === id; }); if (!u) return;
+      if (["employee", "sponsor", null].indexOf(kind) < 0) throw new Error("Pick Employee or Sponsor.");
+      u.account = kind; if (kind !== "employee") u.also_sponsor = false; put(x);
+    },
+    adminSetAlsoSponsor: async function (id, on) {
+      var x = db(), u = x.users.find(function (z) { return z.id === id; }); if (!u) return;
+      if (u.account !== "employee") throw new Error("Only an employee account can also be a sponsor.");
+      u.also_sponsor = !!on; u.cats = Object.assign({ explorer: false, business_tools: false, sponsor: false }, u.cats || {}); u.cats.sponsor = !!on; put(x);
     },
     adminTickets: async function () {
       var x = db(); return x.tickets.map(function (t) { var u = x.users.find(function (z) { return z.id === t.user; }) || {}; return Object.assign({ sender_name: u.name, sender_email: u.email }, t, { created_at: t.created }); });
@@ -133,7 +178,11 @@
     adminTickets: async function () { var c = await sb(); return chk(await c.rpc("admin_visitor_tickets", { p_status: null })); },
     adminSetTicket: async function (id, s) { var c = await sb(); chk(await c.from("visitor_tickets").update({ status: s }).eq("id", id)); },
     adminSetNote: async function (id, note) { var c = await sb(); chk(await c.from("visitor_tickets").update({ admin_note: note }).eq("id", id)); },
-    adminDestination: async function () { var c = await sb(); return chk(await c.rpc("admin_ticket_destination")); }
+    adminDestination: async function () { var c = await sb(); return chk(await c.rpc("admin_ticket_destination")); },
+    /* Mall build: NOT set up on live Desks. These need the SQL in db-not-applied/ and an admin-create-account edge function. */
+    adminCreateAccount: async function () { throw new Error("Making accounts here is not set up on Desks yet."); },
+    adminSetAccount: async function (id, kind) { var c = await sb(); chk(await c.rpc("admin_set_desk_account", { p_user: id, p_account: kind })); },
+    adminSetAlsoSponsor: async function (id, on) { var c = await sb(); chk(await c.rpc("admin_set_also_sponsor", { p_user: id, p_on: !!on })); }
   };
 
 
