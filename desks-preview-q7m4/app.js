@@ -343,12 +343,15 @@ screens.admin = async (tab = "people") => {
   const tabs = `<div class="tabs">${["people", "add", "bots", "tickets", "notices", "gallery", "audit"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ people: "People", add: "Add person", bots: "Bots", tickets: "All tickets", notices: "Notices", gallery: "Gallery art", audit: "Audit log" }[t]}</button>`).join("")}</div>`;
   let html = "";
   if (tab === "people") {
-    html = `<div class="card"><h2>People</h2><table><tr><th>Person</th><th>Bots they can ticket</th><th>Cap</th><th>Gets answers without my approval</th><th>Active</th></tr>
+    html = `<div class="card"><h2>People</h2><table><tr><th>Person</th><th>Bots they can ticket</th><th>Cap</th><th>Gets answers without my approval</th><th>Active</th><th></th></tr>
     ${people.map((p) => `<tr data-u="${p.id}"><td><b>${esc(p.display_name)}</b>${p.is_admin ? " (admin)" : ""}<br><span class="muted">${esc(p.login_id)}</span></td>
      <td class="chips">${bots.map((b) => `<label><input type="checkbox" data-bot="${b.id}" ${has(p.id, b.id) ? "checked" : ""}>${esc(b.name)}</label>`).join("")}</td>
      <td class="mini"><input type="number" min="0" max="100" value="${p.ticket_cap}" data-f="ticket_cap" style="width:4.5em"> per <select data-f="cap_period"><option ${p.cap_period === "day" ? "selected" : ""}>day</option><option ${p.cap_period === "week" ? "selected" : ""}>week</option></select></td>
      <td><label class="chips"><label><input type="checkbox" data-f="pre_approved" ${p.pre_approved ? "checked" : ""}>${p.pre_approved ? "On" : "Off"}</label></label><span class="muted">Applies to replies from now on</span></td>
-     <td><input type="checkbox" data-f="active" ${p.active ? "checked" : ""} ${p.id === me.id ? "disabled" : ""} style="width:auto"></td></tr>`).join("")}</table></div>
+     <td><input type="checkbox" data-f="active" ${p.active ? "checked" : ""} ${p.id === me.id ? "disabled" : ""} style="width:auto"></td>
+     <td class="mini">${p.id === me.id ? "" : `<button class="ghost small" type="button" data-setpw="${p.id}">Set password</button> <button class="warn small" type="button" data-delp="${p.id}">Delete person</button>`}</td></tr>
+     ${p.id === me.id ? "" : `<tr data-pwrow="${p.id}" hidden><td colspan="6"><div class="row"><label style="flex:1">New password for ${esc(p.display_name)}<input type="text" data-pwin autocomplete="off" spellcheck="false" minlength="8" style="font-family:ui-monospace,monospace"></label>
+       <button class="ghost" type="button" data-pwgen>Make one for me</button><button type="button" data-pwgo>Set password</button></div><p class="muted" data-pwmsg aria-live="polite">The setup-link way (Add person) still works too.</p></td></tr>`}`).join("")}</table></div>
     <div class="card"><h2>Pending setup</h2><p class="muted">Named, but no personal email yet, so no account exists. Click "Finish setup" to add them.</p>
     ${pending.length ? `<table>${pending.map((p) => `<tr><td><b>${esc(p.display_name)}</b><br><span class="muted">${esc(p.login_id)}</span></td><td>${p.bot_ids.map((id) => esc(bots.find((b) => b.id === id)?.name)).join(", ") || "<span class='muted'>no bots yet</span>"}</td><td><button data-finish="${esc(p.login_id)}">Finish setup</button></td></tr>`).join("")}</table>` : `<p class="muted">Nobody pending.</p>`}</div>`;
   } else if (tab === "add") {
@@ -404,6 +407,28 @@ screens.admin = async (tab = "people") => {
       const v = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value;
       const { error } = await sb.from("profiles").update({ [el.dataset.f]: v }).eq("id", u); toast(error ? error.message : "Saved");
     }));
+  });
+  // Delete person + Set password (Bryan t1110u): both go through the admin-person edge function (service role, admin + two-step
+  // code checked on the server). NOT DEPLOYED yet: until it is, these say so and nothing changes.
+  const makePassword = () => { const cs = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint32Array(16)); return [...r].map((x) => cs[x % cs.length]).join(""); };
+  app.querySelectorAll("[data-delp]").forEach((b) => (b.onclick = async () => {
+    const p = people.find((x) => x.id === b.dataset.delp); if (!p) return;
+    if (!confirm(`Delete ${p.display_name}?\n\nThis removes their login and access for good. If they have a shop in the mall, it goes back to an empty shuttered spot.`)) return;
+    const { status, data } = await fn("admin-person", { action: "delete", user_id: p.id });
+    if (!data.ok) return toast(status === 404 ? "Delete person isn't set up on Desks yet." : (data.error || "Couldn't delete"));
+    toast("Deleted " + p.display_name); screens.admin("people");
+  }));
+  app.querySelectorAll("[data-setpw]").forEach((b) => (b.onclick = () => { const r = app.querySelector(`tr[data-pwrow="${b.dataset.setpw}"]`); r.hidden = !r.hidden; }));
+  app.querySelectorAll("tr[data-pwrow]").forEach((r) => {
+    const inp = r.querySelector("[data-pwin]"), msg = r.querySelector("[data-pwmsg]");
+    r.querySelector("[data-pwgen]").onclick = () => { inp.value = makePassword(); inp.focus(); inp.select(); };
+    r.querySelector("[data-pwgo]").onclick = async (ev) => {
+      if (inp.value.length < 8) return (msg.innerHTML = `<span class="err">The password needs at least 8 characters.</span>`);
+      const { status, data } = await fn("admin-person", { action: "set_password", user_id: r.dataset.pwrow, password: inp.value });
+      if (!data.ok) return (msg.innerHTML = `<span class="err">${esc(status === 404 ? "Set password isn't set up on Desks yet." : (data.error || "Couldn't set it"))}</span>`);
+      inp.readOnly = true; ev.target.disabled = true; r.querySelector("[data-pwgen]").disabled = true;
+      msg.innerHTML = "<b>Password set.</b> Copy it now and send it to them yourself. It won't be shown again.";
+    };
   });
   app.querySelectorAll("[data-finish]").forEach((b) => (b.onclick = () => {
     const p = pending.find((x) => x.login_id === b.dataset.finish);

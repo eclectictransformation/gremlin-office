@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Mall &middot; The Gremlin Desks</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../access/page.css">
+<link rel="stylesheet" href="../access/access.css">
+<link rel="stylesheet" href="mall.css">
+<script src="../access/config.js"></script>
+<script src="../access/access.js" data-root="../" data-bar="off"></script>
+<script src="../access/categories.js"></script>
+<script src="../access/mall-store.js"></script>
+<script src="../access/walk-in.js"></script>
+<script src="gh-sprites.js"></script>
+<script src="space-worms.js"></script>
+</head>
+<body>
+<!-- The mall. Anyone can walk it (guests too). It replaces the empty Sponsor Wing at this same address. -->
+<div id="mall" aria-label="The mall"></div>
+
+<div class="hud" id="hud-tl">
+  <a class="da-btn ghost" href="../">&larr; Back to the Desks</a>
+  <span class="chip" id="where" aria-live="polite">The mall</span>
+  <span class="chip" id="online" aria-live="polite"></span>
+  <span class="chip" id="online-real" hidden></span>
+  <span class="ex-tag" id="ex-tag" hidden>Example data: the named walkers are not real people</span>
+</div>
+
+<div class="hud" id="hud-bc">
+  <div id="acts"></div>
+  <button class="da-btn" type="button" id="lie" hidden>Lie down</button>
+  <button class="da-btn" type="button" id="sit-up" hidden>Get up</button>
+  <button class="da-btn" type="button" id="to-exit" hidden>Back to the EXIT</button>
+  <!-- Upstairs radio (Bryan t1037u): a short bar along the bottom. Tap to open the stations, tap again to collapse. -->
+  <section class="radio listen" id="p-listen" hidden aria-label="Radio">
+    <button class="radio-bar" type="button" id="radio-bar" aria-expanded="false" aria-controls="radio-body">Listen to radio</button>
+    <div class="radio-body" id="radio-body">
+      <div class="radio-in">
+        <h3>Radio stations</h3>
+        <div id="stations"></div>
+        <h3>Bryan's podcasts</h3>
+        <p class="small" id="bryan-podcasts">Nothing here yet.</p>
+        <h3>Bryan's audiobooks</h3>
+        <p class="small" id="bryan-audiobooks">Nothing here yet.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="hud" id="hud-bl">
+  <canvas id="me-av" width="96" height="112" title="You" aria-label="Your avatar"></canvas>
+  <button class="da-btn ghost" type="button" id="b-map">Map</button>
+  <button class="da-btn ghost" type="button" id="b-list">List</button>
+  <button class="da-btn ghost" type="button" id="b-av">Change avatar</button>
+  <button class="da-btn ghost" type="button" id="b-cam" title="Camera" aria-label="Camera">3rd</button>
+  <a class="da-btn ghost" id="ed-office" href="editor/?kind=office" hidden>Edit my office</a>
+  <a class="da-btn ghost" id="ed-shop" href="editor/?kind=shop" hidden>Edit my shop</a>
+</div>
+
+<!-- Walk: the office round joystick (same size), solid arcade look. Drag the mall itself to look around. -->
+<div class="mjoy" id="joy" aria-label="Walk"><div class="mknob" id="knob"></div></div>
+
+<section class="panel" id="p-map" hidden aria-labelledby="p-map-h">
+  <button class="da-btn ghost x" type="button" data-close>Close</button>
+  <h2 id="p-map-h">Mall map</h2>
+  <canvas id="map-cv" width="760" height="760" aria-label="Mall map. Tap a spot to go there."></canvas>
+  <p class="small" id="map-note">Tap a spot on the map, or use the List, to appear in front of it.</p>
+</section>
+
+<section class="panel" id="p-list" hidden aria-labelledby="p-list-h">
+  <button class="da-btn ghost x" type="button" data-close>Close</button>
+  <h2 id="p-list-h">Everywhere in the mall</h2>
+  <p class="small">Walk there, or tap a place to appear right in front of it.</p>
+  <div class="plist" id="plist"></div>
+</section>
+
+<div class="modal" id="m-av" hidden role="dialog" aria-modal="true" aria-labelledby="m-av-h">
+  <div class="card">
+    <h2 id="m-av-h" style="font:700 1.2rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .4rem">Pick your avatar</h2>
+    <p class="small">For now these are the fighters from PIECES. Other people in the mall see this avatar, and your name only if you're signed in.</p>
+    <div class="picks" id="picks"></div>
+    <p style="margin:.8rem 0 0"><button class="da-btn" type="button" id="av-go">Walk in</button></p>
+  </div>
+</div>
+
+<div id="nogl" hidden></div>
+
+<script src="stations.js"></script>
+<script type="module" src="mall-page.js"></script>
+</body>
+</html>

@@ -26,6 +26,10 @@ async function loadLooks() {
   }
 }
 await loadLooks();
+// train promos: only each shop's APPROVED promo (mall-store adapter; mock in the local preview, blank on live until the SQL is applied)
+const promos = {};
+async function loadPromos() { for (const k of Object.keys(promos)) delete promos[k]; for (const sp of spots) if (sp.owner) { const p = await M.api.trainPromo(sp.owner); if (p && p.text) promos[sp.id] = p; } }
+await loadPromos();
 
 // ---- avatar (GH sprites) ----
 const AV_KEY = "desksMall.avatar";
@@ -67,6 +71,7 @@ if (!webglOK()) {
       });
     },
     onPlace: (p) => {
+      runUi(p);
       if (p.floor === "up") { $("where").textContent = "Upstairs. The EXIT is " + Math.round(p.exitDist) + " m away";
         $("to-exit").hidden = !(p.exitDist > 150) || p.falling; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
       if (p.floor === "garden") { $("where").textContent = "Garden"; return; }
@@ -79,7 +84,10 @@ if (!webglOK()) {
     onSit: (on) => { $("sit-up").hidden = !on; },
     // falling off the upstairs edge: the short original "do do do" tune. The radio keeps playing under it and on landing.
     onFall: (on) => { MallMusic.fall(on); if (on) $("to-exit").hidden = true; },
+    onTrain: (on) => trainUi(on),
+    onTrainShop: (info) => promoUi(info),
   });
+  mall.setPromos(promos);
   window.__mall = mall; // local preview / screenshots only
   setInterval(() => presence.update(mall.state()), 300);
   // online count
@@ -220,3 +228,73 @@ if (mall) {
 $("sit-up").onclick = () => { if (mall) mall.getUp(); };
 $("to-exit").onclick = () => { if (!mall) return; mall.backToExit(); $("lie").textContent = "Lie down"; $("to-exit").hidden = true; };
 $("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lying); $("lie").textContent = on ? "Get up" : "Lie down"; };
+
+// ---- Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs and in the garden. Upstairs, past 1,000 m it
+// switches off by itself ("No more running this far.") and can't come back on until you're inside 1,000 m again. ----
+var runWas = false, runNoteT = 0; // var (not let): onPlace can run while the avatar picker is still open above
+function runNote() { $("run-note").hidden = false; clearTimeout(runNoteT); runNoteT = setTimeout(() => { $("run-note").hidden = true; }, 5000); }
+function runUi(p) {
+  const far0 = p.floor === "up" && p.exitDist >= (mall ? mall.RUN_LIMIT : 1000);
+  const zone = (p.floor === "up" || p.floor === "garden") && !p.falling && (p.runOK || far0), far = far0; // runOK is false on the escalator, lying down, on the train
+  $("run").hidden = !zone;
+  if (!zone) { $("run-note").hidden = true; }
+  if (runWas && !p.running && far) runNote();
+  $("run").setAttribute("aria-pressed", String(!!p.running)); $("run").setAttribute("aria-disabled", String(!!far));
+  runWas = !!p.running;
+}
+$("run").onclick = () => {
+  if (!mall) return; if ($("run").getAttribute("aria-disabled") === "true") { runNote(); return; }
+  const on = mall.setRun(!mall.running); runWas = on; $("run").setAttribute("aria-pressed", String(on));
+};
+
+// ---- the Grimble tour train ----
+function trainUi(on) {
+  document.body.classList.toggle("on-train", !!on); $("hud-train").hidden = !on; $("p-stops").hidden = true; $("t-stop").hidden = true;
+  if (on) { panels.forEach((id) => { $(id).hidden = true; }); } else promoUi(null);
+}
+function drawStops() {
+  const box = $("stops"); box.innerHTML = "";
+  mall.trainStops().forEach((st) => { const b = document.createElement("button"); b.type = "button"; b.textContent = st.label; b.disabled = st.passed; b.setAttribute("aria-pressed", String(st.picked));
+    b.onclick = () => { if (mall.trainGetOff(st.key)) { $("t-stop").textContent = st.label; $("t-stop").hidden = false; } $("p-stops").hidden = true; }; box.appendChild(b); });
+  const all = document.createElement("button"); all.type = "button"; all.textContent = "Ride the whole loop";
+  all.onclick = () => { mall.trainGetOff(null); $("t-stop").hidden = true; $("p-stops").hidden = true; }; box.appendChild(all);
+}
+$("t-off").onclick = () => { if (!mall) return; const p = $("p-stops"); if (p.hidden) drawStops(); p.hidden = !p.hidden; };
+var promoSpot = null;
+function promoUi(info) {
+  promoSpot = info ? info.spotId : null; const card = $("t-promo");
+  if (!info) { card.hidden = true; return; }
+  const sp = spots.find((z) => z.id === info.spotId);
+  $("t-promo-h").innerHTML = esc(sp ? M.spotLabel(sp) : "") + (info.promo.test ? '<span class="tag-test">TEST</span>' : "");
+  $("t-promo-txt").textContent = info.promo.text; card.hidden = false;
+}
+$("t-more").onclick = () => { if (!mall || !promoSpot) return; const id = promoSpot; if (mall.trainHearMore(id)) openShopScreen(id); };
+
+// ---- the shop screen ("Stay here and hear more"): what the owner set up. Every link opens in a new window.
+// The radio pauses while their podcast episode plays and picks up again when it stops. ----
+var podcastHeld = null;
+function hostOf(u) { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return u; } }
+function radioResume() { const a = podcastHeld; podcastHeld = null; if (a) { const p = a.play(); if (p && p.catch) p.catch(() => {}); } }
+async function openShopScreen(spotId) {
+  const sp = spots.find((z) => z.id === spotId); if (!sp) return;
+  const scr = sp.owner ? await M.api.shopScreen(sp.owner) : null, body = $("m-shop-body"); body.innerHTML = "";
+  $("m-shop-h").textContent = M.spotLabel(sp);
+  if (!scr) { /* nothing set up: the screen stays blank */ }
+  else {
+    if (scr.podcast) {
+      const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = scr.podcast; au.id = "shop-podcast";
+      au.addEventListener("play", () => { const on = [...document.querySelectorAll("#stations audio")].find((a) => !a.paused); if (on) { podcastHeld = on; on.pause(); } });
+      au.addEventListener("pause", radioResume); au.addEventListener("ended", radioResume); body.appendChild(au); }
+    const links = document.createElement("div"); links.className = "links";
+    const add = (url, label) => { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label || hostOf(url); links.appendChild(a); };
+    if (scr.website) add(scr.website, hostOf(scr.website));
+    (scr.links || []).forEach((l) => add(l.url, l.label));
+    if (links.children.length) body.appendChild(links);
+  }
+  $("m-shop").hidden = false;
+}
+function closeShopScreen() { const au = $("shop-podcast"); if (au) au.pause(); $("m-shop").hidden = true; $("m-shop-body").innerHTML = ""; }
+$("m-shop-x").onclick = closeShopScreen;
+// if a radio station is started while the podcast plays, the podcast stops
+document.addEventListener("play", (e) => { if (e.target && e.target.closest && e.target.closest("#stations")) { const au = $("shop-podcast"); if (au && !au.paused) { podcastHeld = null; au.pause(); } } }, true);
+window.__mallTrain = { openShopScreen, promos, loadPromos }; // local preview / screenshots only

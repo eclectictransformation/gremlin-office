@@ -1,13 +1,14 @@
 // The Desks mall, 3D. Same straight-wall style as the employee office (see kit3d.js). LOCAL BUILD.
 import { THREE, PAL, H, R, EYE, FLOOR, canvasTex, plate, makeKit } from "./kit3d.js";
 import * as L from "./layout.js";
+import { buildTrain } from "./train3d.js";
 
 export function webglOK() { try { const c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"))); } catch { return false; } }
 const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 const ryFace = (nx, nz) => Math.atan2(nx, nz); // turns a group so its +z points along (nx, nz)
 
 export function startMall(root, opts) {
-  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {}, onSit = () => {}, onFall = () => {} } = opts;
+  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {}, onSit = () => {}, onFall = () => {}, onTrain = () => {}, onTrainShop = () => {} } = opts;
   root.innerHTML = ""; root.classList.add("mall3d");
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!opts.demo });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -192,6 +193,10 @@ export function startMall(root, opts) {
     GARDEN_BACK.x = at[0]; GARDEN_BACK.z = at[1]; GARDEN_BACK.yaw = yawTo(inward[0], inward[1]);
   }
 
+  // ================= the Grimble tour train (Bryan t1103u-t1109u): station by the escalator, see train3d.js =================
+  const train = buildTrain(scene, K, geoms, { R });
+  actions.push({ x: train.FOOT.x, z: train.FOOT.z, r: 2.2, floor: "mall", label: "Ride the train", run: () => boardTrain() });
+
   // ================= upstairs: white disc under a blue sky =================
   const up = new THREE.Scene(); up.add(new THREE.HemisphereLight("#ffffff", "#c9d6e6", 1.3)); up.add(new THREE.AmbientLight("#ffffff", 0.35));
   const KU = makeKit(up);
@@ -352,11 +357,16 @@ export function startMall(root, opts) {
   let floor = "mall", yaw = L.SPAWN.yaw, pitch = 0, pos = new THREE.Vector3(L.SPAWN.x, EYE, L.SPAWN.z), lying = false, ride = null, avatar = opts.avatar || (ids[0] || null);
   let downPos = null, feetY = 0, camMode = "first", sitting = null, fall = null;
   const WALK = 2.4; // full pull of the stick / a held key. The office walks at 2.6; the mall was 3.1 (Bryan t1044u: too fast)
+  // Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs (inside 1,000 m of the EXIT) and in the garden.
+  // Never on the mall floor or the escalators. The page shows / hides the button; this is the hard rule.
+  const RUN_X = 2, RUN_LIMIT = 1000; let running = false;
+  const runOK = () => !ride && !fall && !lying && !trainOn && ((floor === "up" && Math.hypot(pos.x, pos.z) < RUN_LIMIT) || floor === "garden");
+  let trainOn = false, trainStop = null, trainShopKey = null;
   const keys = new Set(), padMove = { f: 0, s: 0, t: 0 }, vel = { f: 0, s: 0 };
   function walkable(x, z) {
     if (floor === "up") return Math.hypot(x, z) < DISC + 1 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) && !houseSolid(x, z); // past DISC you fall
     if (floor === "garden") return gardenWalk(x, z);
-    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z);
+    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z) && !train.solid(x, z);
   }
   addEventListener("keydown", (e) => { if (/input|textarea|select/i.test(document.activeElement?.tagName || "")) return; keys.add(e.key.toLowerCase()); if (e.key === "Enter" || e.key === "e") doAction(); });
   addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -405,7 +415,7 @@ export function startMall(root, opts) {
     if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { setRide(null); feetY = 0; } }
   }
   function teleport(key) {
-    const p = places.find((q) => q.key === key); if (!p || fall) return false; setRide(null); feetY = 0; standUp();
+    const p = places.find((q) => q.key === key); if (!p || fall) return false; if (trainOn) endTrain(); setRide(null); feetY = 0; standUp();
     const fl = p.floor || "mall"; if (floor !== fl) { floor = fl; lying = false; onFloor(floor); }
     pos.set(p.x, EYE, p.z); yaw = p.yaw; pitch = 0; return true;
   }
@@ -437,6 +447,21 @@ export function startMall(root, opts) {
   }
   function land() { fall = null; feetY = 0; lying = false; onFall(false); floor = "mall"; pos.set(L.SPAWN.x, EYE, L.SPAWN.z); yaw = L.SPAWN.yaw; pitch = 0; onFloor(floor); }
 
+  // ---- the train ride: board at the station, pick a stop, or stay at a shop to hear more ----
+  function boardTrain() { if (floor !== "mall" || ride || sitting || fall || trainOn) return false; trainOn = true; trainStop = null; trainShopKey = null; vel.f = vel.s = 0; running = false; train.board(); onTrain(true); return true; }
+  function endTrain(d) { trainOn = false; trainStop = null; train.end(); if (trainShopKey) { trainShopKey = null; onTrainShop(null); }
+    const to = d || train.FOOT; pos.set(to.x, EYE, to.z); yaw = to.yaw; pitch = 0; feetY = 0; cam.up.set(0, 1, 0); onTrain(false); }
+  function trainGetOff(key) { if (!trainOn) return false; if (key == null) { trainStop = null; return true; } const st = train.STOPS.find((q) => q.key === key); if (!st || st.s < train.s - 0.01) return false; trainStop = st; return true; }
+  function trainHearMore(spotId) { if (!trainOn) return false; const st = train.shopStops.find((q) => q.id === spotId); if (!st) return false;
+    endTrain({ x: st.front[0], z: st.front[1], yaw: yawTo(-st.inward[0], -st.inward[1]) }); return true; }
+  function trainStep(dt) {
+    const r = train.step(dt); if (!r) return; pos.x = r.q.p.x; pos.z = r.q.p.z;
+    const sh = r.shop && r.shop.st.promo && r.shop.d < 2.2 && !r.q.inLoop ? r.shop.st : null, k = sh ? sh.id : null;
+    if (k !== trainShopKey) { trainShopKey = k; onTrainShop(sh ? { spotId: sh.id, num: sh.num, promo: sh.promo } : null); }
+    if (trainStop && train.s >= trainStop.s) { endTrain(trainStop.drop); return; }
+    if (r.done) endTrain(train.FOOT);
+  }
+
   // banners + shop pictures, refreshed when the page has shop data
   const loader = new THREE.TextureLoader();
   function applyShops() {
@@ -463,8 +488,9 @@ export function startMall(root, opts) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
     if (ride) rideStep(dt);
     if (fall) fallStep(dt);
+    if (trainOn) trainStep(dt);
     let wantF = 0, wantS = 0;
-    if (!lying && !ride && !sitting && !fall) {
+    if (!lying && !ride && !sitting && !fall && !trainOn) {
       let f = padMove.f, s = padMove.s, t = padMove.t;
       if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a")) s -= 1; if (keys.has("d")) s += 1; if (keys.has("arrowleft") || keys.has("q")) t += 1; if (keys.has("arrowright")) t -= 1;
@@ -473,8 +499,9 @@ export function startMall(root, opts) {
     }
     // ease into and out of walking so a push never jerks you off (resistance, Bryan t1044u)
     const ea = Math.min(1, dt * ((Math.abs(wantF) + Math.abs(wantS)) > 0.01 ? 5 : 9)); vel.f += (wantF - vel.f) * ea; vel.s += (wantS - vel.s) * ea;
-    if (ride || lying || sitting || fall) { vel.f = 0; vel.s = 0; }
-    if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    if (ride || lying || sitting || fall || trainOn) { vel.f = 0; vel.s = 0; }
+    if (running && !runOK()) running = false; // left the run areas, or past 1,000 m upstairs: back to walking
+    if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * (running ? RUN_X : 1) * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const mx = (fx * vel.f + rx * vel.s), mz = (fz * vel.f + rz * vel.s);
       const nx = pos.x + mx * sp, nz = pos.z + mz * sp;
       if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
@@ -485,10 +512,11 @@ export function startMall(root, opts) {
         else if (Math.abs(pos.x) < UPTOP.x && pos.z > UPTOP.z0 && pos.z < UPTOP.z1 && mz < -0.05) goDown();
       }
     }
-    const eye = lying ? 0.28 : sitting ? 1.2 : EYE; if (ride || fall) pos.y = feetY + EYE; else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
-    { const fov = sitting ? 40 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
-    const third = camMode === "third" && !lying && !sitting && !fall;
-    if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
+    const eye = lying ? 0.28 : sitting ? 1.2 : EYE; if (trainOn) pos.y = EYE; else if (ride || fall) pos.y = feetY + EYE; else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
+    { const fov = sitting ? 40 : trainOn ? 62 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
+    const third = camMode === "third" && !lying && !sitting && !fall && !trainOn;
+    if (trainOn) { train.camera(cam, dt); } // the train view (like the bench zoom): in the car, turning to each shop's promo
+    else if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
       const tx = pos.x, tz = pos.z, ty = feetY + 0.9, d0 = Math.hypot(3.6, 0.8), ph = Math.max(-0.35, Math.min(1.1, Math.atan2(0.8, 3.6) - pitch * 0.8));
       let d = d0; const hx = Math.sin(yaw) * Math.cos(ph), hz = Math.cos(yaw) * Math.cos(ph);
       if (floor === "mall") while (d > 0.8 && !W.walkable([tx + hx * d, tz + hz * d])) d -= 0.2; // don't put the camera behind a wall
@@ -521,9 +549,9 @@ export function startMall(root, opts) {
     for (const [k, s] of sprites) if (!seen.has(k)) { s.scene.remove(s.obj); sprites.delete(k); }
     // what's near
     if (frame % 6 === 0) {
-      nearList = actions.filter((a) => a.floor === floor && !(a.sit && sitting) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
+      nearList = trainOn ? [] : actions.filter((a) => a.floor === floor && !(a.sit && sitting) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
       const nk = nearList.map((a) => a.label).join("|"); if (nk !== lastNearKey) { lastNearKey = nk; onActions(nearList); }
-      onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying } : floor === "garden" ? { floor, area: "garden" } : { floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting });
+      onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying, running, runOK: runOK() } : floor === "garden" ? { floor, area: "garden", running, runOK: runOK() } : { floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting, train: trainOn, running: false, runOK: false });
     }
     renderer.render(cur, cam);
     raf = requestAnimationFrame(tick);
@@ -531,10 +559,15 @@ export function startMall(root, opts) {
   let raf = requestAnimationFrame(tick);
   return {
     places, teleport, lieDown, doAction, goUp, goDown, padMove, sit, getUp: standUp, goGarden, leaveGarden, backToExit,
+    // Run (toggle) + the train
+    setRun: (on) => { running = !!on && runOK(); return running; }, get running() { return running; }, runOK, RUN_LIMIT,
+    boardTrain, trainGetOff, trainHearMore, endTrain: () => { if (trainOn) endTrain(train.FOOT); },
+    get onTrain() { return trainOn; }, trainStops: () => train.STOPS.map((q) => ({ key: q.key, label: q.label, passed: trainOn && q.s < train.s - 0.01, picked: !!(trainStop && trainStop.key === q.key) })),
+    setPromos: (m) => train.setPromos(m || {}), train, camera: cam, // train, camera: local preview / screenshots only
     get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; }, get sitting() { return !!sitting; }, get falling() { return !!fall; },
     DISC, RINGS: RINGS.map((r) => r[0]), BAG, HOUSE, TENTS: TENTS.map((t) => ({ ...t })), STAGE: L.STAGE, PLACEHOLDERS: Object.keys(PLACEHOLDERS),
     get cam() { return camMode; }, setCam: (m) => { camMode = m === "third" ? "third" : "first"; },
-    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null }),
+    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,
     npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2) })), // local preview / screenshots only

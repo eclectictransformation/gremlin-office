@@ -4,10 +4,13 @@
 (function () {
   "use strict";
   var A = window.DesksAccess, M = window.DesksMall, esc = A.esc;
+  /* "Make one for me": 16 characters from the browser's secure random source, no look-alike characters */
+  function makePassword() { var cs = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", r = new Uint32Array(16), out = ""; crypto.getRandomValues(r); for (var i = 0; i < 16; i++) out += cs[r[i] % cs.length]; return out; }
   async function draw(p, redraw) {
     var me = await A.ready; if (!M.isAdmin(me) && !M.isLocal) { p.innerHTML = "<p>This tab is for Bryan.</p>"; return; }
     var api = A.api, members = []; try { members = (await api.adminMembers()).filter(function (m) { return m.status === "approved"; }); } catch (e) {}
     var spots = await M.api.spots(), st = await M.api.settings(), ups = await M.api.adminUploads(), shops = await M.api.adminShops();
+    var tq = await M.api.adminTrainQueue(), trusted = await M.api.trusted();
     var byId = {}; members.forEach(function (m) { byId[m.user_id] = m; });
     var canShop = members.filter(function (m) { return m.account === "sponsor" || (m.account === "employee" && m.also_sponsor) || (m.cats && m.cats.sponsor); });
     var h = "<h2>Mall &amp; accounts</h2>" + (M.isLocal ? '<p class="small"><b>Local preview only.</b> Nothing here is saved to the Desks database.</p>' : '<p class="small"><b>Not set up on Desks yet.</b> This needs the mall database setup first.</p>');
@@ -28,6 +31,12 @@
         '<div class="toggles"><label class="tg">Type <select data-acct="' + esc(m.user_id) + '"><option value=""' + (!m.account ? " selected" : "") + '>Not set</option><option value="employee"' + (emp ? " selected" : "") + '>Employee</option><option value="sponsor"' + (m.account === "sponsor" ? " selected" : "") + ">Sponsor</option></select></label>" +
         (emp ? '<label class="tg"><input type="checkbox" data-also="' + esc(m.user_id) + '"' + (m.also_sponsor ? " checked" : "") + "> Also a sponsor</label>" : "") + "</div>" +
         (emp && m.also_sponsor ? '<p class="small" style="margin:.2rem 0 0">Employee is the main account. Walk into the office still goes to their desk office.</p>' : "") +
+        (canShop.indexOf(m) > -1 ? '<div class="toggles"><label class="tg"><input type="checkbox" data-trust="' + esc(m.user_id) + '"' + (trusted[m.user_id] ? " checked" : "") + "> Post without approval</label></div>" : "") +
+        (m.user_id === me.user_id ? "" : '<div class="row" style="margin-top:.4rem;gap:.4rem;flex-wrap:wrap"><button class="da-btn ghost" type="button" data-setpw="' + esc(m.user_id) + '">Set password</button> <button class="da-btn ghost" type="button" data-delp="' + esc(m.user_id) + '" style="border-color:#8a2d1d;color:#8a2d1d">Delete person</button></div>') +
+        '<div class="setpw" data-pwbox="' + esc(m.user_id) + '" hidden style="margin-top:.5rem;border:2px dashed #3A4A33;border-radius:10px;padding:.6rem">' +
+          '<label>New password<br><input class="input" type="text" data-pwin="' + esc(m.user_id) + '" autocomplete="off" spellcheck="false" minlength="8" style="width:100%;font-family:ui-monospace,monospace"></label>' +
+          '<div class="row" style="margin-top:.4rem;gap:.4rem"><button class="da-btn ghost" type="button" data-pwgen="' + esc(m.user_id) + '">Make one for me</button> <button class="da-btn" type="button" data-pwgo="' + esc(m.user_id) + '">Set password</button></div>' +
+          '<p class="small" data-pwmsg="' + esc(m.user_id) + '" aria-live="polite"></p></div>' +
         (M.isLocal ? '<div class="row" style="margin-top:.4rem"><button class="da-btn ghost" type="button" data-as="' + esc(m.user_id) + '">Preview as this account (local only)</button></div>' : "") + "</div>";
     }).join("") : '<p class="small">No accounts yet.</p>') + "</div>";
     // 3. mall spots
@@ -51,6 +60,19 @@
           "<div><b>" + esc((byId[u.owner] && byId[u.owner].display_name) || u.owner_name || "Someone") + "</b> <span class=\"small\">" + (u.kind === "office" ? "office" : "shop") + " &middot; " + (u.status === "showing" ? "showing" : "waiting for you") + "</span><div class=\"row\" style=\"margin-top:.3rem\">" +
           (u.status !== "showing" ? '<button class="da-btn" type="button" data-show="' + u.id + '">Show it</button> ' : "") + '<button class="da-btn ghost" type="button" data-rm="' + u.id + '">Take down and delete</button></div></div></div>';
       }).join("") : '<p class="small">No pictures yet.</p>') + "</div>";
+    // 4b. train promos + shop screens (the same check-first idea as pictures; "Post without approval" owners skip it)
+    var showScr = function (x) { if (!x) return '<span class="small">Nothing</span>'; var a = []; if (x.podcast) a.push("Podcast: " + esc(x.podcast)); if (x.website) a.push("Website: " + esc(x.website)); (x.links || []).forEach(function (l) { a.push(esc(l.label || "Link") + ": " + esc(l.url)); }); return a.length ? a.join("<br>") : '<span class="small">Nothing</span>'; };
+    h += '<div class="card" style="margin:0 0 1rem" id="train-q"><h3 style="margin-top:0">Train promos and shop screens</h3>' +
+      '<p class="small">A sponsor\'s train promo and "Stay here and hear more" screen wait for you, unless you switched on Post without approval for them above.</p>' +
+      (tq.length ? tq.map(function (q) {
+        var who = esc((byId[q.owner] && byId[q.owner].display_name) || q.owner), what = q.kind === "promo" ? "train promo" : "shop screen";
+        var live = q.kind === "promo" ? (q.live ? esc(q.live) : '<span class="small">Nothing</span>') : showScr(q.live), wait = q.pending == null ? null : q.kind === "promo" ? esc(q.pending) : showScr(q.pending);
+        return '<div class="person"><b>' + who + '</b> <span class="small">' + what + " &middot; " + (wait != null ? "waiting for you" : "showing") + '</span>' +
+          (wait != null ? '<div class="note" style="white-space:pre-wrap;margin:.3rem 0"><b>Waiting:</b><br>' + wait + "</div>" : "") +
+          '<div class="small" style="margin:.2rem 0"><b>Showing now:</b><br>' + live + "</div>" +
+          '<div class="row" style="margin-top:.3rem">' + (wait != null ? '<button class="da-btn" type="button" data-tshow="' + esc(q.owner) + '" data-tkind="' + q.kind + '">Show it</button> ' : "") +
+          '<button class="da-btn ghost" type="button" data-tdown="' + esc(q.owner) + '" data-tkind="' + q.kind + '">Take down and delete</button></div></div>';
+      }).join("") : '<p class="small">Nothing yet.</p>') + "</div>";
     // 5. what sponsors want their shop to look like (their words, for Moth to design from later)
     var looks = Object.keys(shops).filter(function (k) { return shops[k].look_request; });
     h += '<div class="card" style="margin:0 0 1rem"><h3 style="margin-top:0">What sponsors want their shop to look like</h3>' + (looks.length ? looks.map(function (k) {
@@ -69,6 +91,22 @@
     p.querySelectorAll("[data-hold]").forEach(function (c) { c.onchange = async function () { try { await M.api.adminSetHold(c.dataset.hold, c.checked); } catch (e) { alert(e.message); } redraw(); }; });
     p.querySelectorAll("[data-show]").forEach(function (b) { b.onclick = async function () { await M.api.adminShowUpload(b.dataset.show); redraw(); }; });
     p.querySelectorAll("[data-rm]").forEach(function (b) { b.onclick = async function () { if (!confirm("Take this picture down and delete it?")) return; await M.api.removeUpload(b.dataset.rm); redraw(); }; });
+    p.querySelectorAll("[data-trust]").forEach(function (c) { c.onchange = async function () { try { await M.api.adminSetPostWithoutApproval(c.dataset.trust, c.checked); } catch (e) { alert(e.message); } redraw(); }; });
+    p.querySelectorAll("[data-tshow]").forEach(function (b) { b.onclick = async function () { try { await M.api.adminShowTrain(b.dataset.tshow, b.dataset.tkind); } catch (e) { alert(e.message); } redraw(); }; });
+    p.querySelectorAll("[data-tdown]").forEach(function (b) { b.onclick = async function () { if (!confirm("Take this down and delete it?")) return; try { await M.api.adminTakeDownTrain(b.dataset.tdown, b.dataset.tkind); } catch (e) { alert(e.message); } redraw(); }; });
+    // Delete person: confirm first; removes their login and access; their shop goes back to an empty shuttered spot
+    p.querySelectorAll("[data-delp]").forEach(function (b) { b.onclick = async function () {
+      var m = byId[b.dataset.delp], name = (m && m.display_name) || "this person";
+      if (!confirm("Delete " + name + "?\n\nThis removes their login and access for good. If they have a shop, it goes back to an empty shuttered spot.")) return;
+      try { await api.adminDeletePerson(b.dataset.delp); await M.api.adminForgetPerson(b.dataset.delp); } catch (e) { alert(e.message); } redraw(); }; });
+    // Set password: type one or tap "Make one for me". It's shown here once so you can copy it and send it yourself.
+    p.querySelectorAll("[data-setpw]").forEach(function (b) { b.onclick = function () { var bx = p.querySelector('[data-pwbox="' + b.dataset.setpw + '"]'); bx.hidden = !bx.hidden; }; });
+    p.querySelectorAll("[data-pwgen]").forEach(function (b) { b.onclick = function () { var i = p.querySelector('[data-pwin="' + b.dataset.pwgen + '"]'); i.value = makePassword(); i.focus(); i.select(); }; });
+    p.querySelectorAll("[data-pwgo]").forEach(function (b) { b.onclick = async function () {
+      var id = b.dataset.pwgo, i = p.querySelector('[data-pwin="' + id + '"]'), msg = p.querySelector('[data-pwmsg="' + id + '"]'), pw = i.value;
+      try { await api.adminSetPassword(id, pw); i.readOnly = true; b.disabled = true; p.querySelector('[data-pwgen="' + id + '"]').disabled = true;
+        msg.innerHTML = "<b>Password set.</b> Copy it now and send it to them yourself. It won't be shown again." + (M.isLocal ? " (Local preview: nothing was changed or saved.)" : "");
+      } catch (e) { msg.textContent = e.message; } }; });
     p.querySelectorAll("[data-as]").forEach(function (b) { b.onclick = async function () { await api.previewSignInAs(b.dataset.as); location.href = "../sponsor-wing/"; }; });
   }
   window.DesksMallAdmin = { draw: draw };

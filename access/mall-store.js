@@ -27,8 +27,8 @@
     CIRCLES.forEach(function (c) { for (var i = 1; i <= 10; i++) out.push({ id: c.key + "-" + i, circle: c.key, n: i, owner: null }); });
     return out;
   }
-  function seed() { return { spots: spotsSeed(), settings: { hold_office_uploads: false, hold_shop_uploads: false }, uploads: [], offices: {}, shops: {} }; }
-  function db() { try { var x = JSON.parse(localStorage.getItem(KEY)); if (x && x.spots) return x; } catch (e) {} return seed(); }
+  function seed() { return { spots: spotsSeed(), settings: { hold_office_uploads: false, hold_shop_uploads: false }, uploads: [], offices: {}, shops: {}, promos: {}, screens: {}, trusted: {} }; }
+  function db() { try { var x = JSON.parse(localStorage.getItem(KEY)); if (x && x.spots) { x.promos = x.promos || {}; x.screens = x.screens || {}; x.trusted = x.trusted || {}; return x; } } catch (e) {} return seed(); }
   function put(x) { try { localStorage.setItem(KEY, JSON.stringify(x)); } catch (e) { throw new Error("This browser is out of room for pictures. Remove one and try again."); } }
   function uid() { return "m-" + Math.random().toString(36).slice(2, 10); }
 
@@ -69,6 +69,22 @@
       img.src = url;
     });
   }
+
+
+  /* ---------- train promos + shop screens (Bryan t1105u-t1109u). Owner posts, Bryan approves, unless Bryan switched on
+     "Post without approval" for that owner. What shows is only ever the approved copy; a waiting change never shows. ---------- */
+  var PROMO_MAX = 140, MAX_LINKS = 5;
+  function cleanUrl(u) {
+    u = String(u || "").trim(); if (!u) return "";
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    try { var x = new URL(u); if (x.protocol !== "https:" && x.protocol !== "http:") return ""; return x.href; } catch (e) { return ""; }
+  }
+  function cleanScreen(o) {
+    o = o || {};
+    var links = (o.links || []).slice(0, MAX_LINKS).map(function (l) { return { label: String((l && l.label) || "").trim().slice(0, 60), url: cleanUrl(l && l.url) }; }).filter(function (l) { return l.url; });
+    return { podcast: cleanUrl(o.podcast), website: cleanUrl(o.website), links: links };
+  }
+  function emptyScreen(s) { return !s || (!s.podcast && !s.website && !(s.links && s.links.length)); }
 
   var mock = {
     spots: async function () { return db().spots; },
@@ -125,6 +141,55 @@
       put(x);
     },
     adminShops: async function () { var me = await A().ready; if (!isAdmin(me)) return {}; return db().shops; },
+    /* train promo: the approved line shows on the train panel above the shopfront */
+    trainPromo: async function (ownerId) { var p = db().promos[ownerId]; return p && p.text ? { text: p.text, test: !!p.test } : null; },
+    myTrainPromo: async function () { var me = await A().ready; var p = me && db().promos[me.user_id]; return { text: (p && p.text) || "", pending: p && p.pending != null ? p.pending : null, trusted: !!(me && db().trusted[me.user_id]) }; },
+    saveTrainPromo: async function (text) {
+      var me = await A().ready; if (!isSponsor(me) || !me.user_id) throw new Error("This is for sponsors.");
+      text = String(text || "").trim().slice(0, PROMO_MAX); var x = db(), p = x.promos[me.user_id] || { text: "", pending: null };
+      var direct = isAdmin(me) || !!x.trusted[me.user_id];
+      if (direct) { p.text = text; p.pending = null; p.test = false; } else p.pending = text;
+      p.updated = new Date().toISOString(); x.promos[me.user_id] = p; put(x); return { status: direct ? "showing" : "waiting" };
+    },
+    /* shop screen ("Stay here and hear more"): their intro podcast episode, website and other links */
+    shopScreen: async function (ownerId) { var s = db().screens[ownerId]; return s && s.live && !emptyScreen(s.live) ? s.live : null; },
+    myShopScreen: async function () { var me = await A().ready; var s = me && db().screens[me.user_id]; return { live: (s && s.live) || cleanScreen({}), pending: (s && s.pending) || null, trusted: !!(me && db().trusted[me.user_id]) }; },
+    saveShopScreen: async function (o) {
+      var me = await A().ready; if (!isSponsor(me) || !me.user_id) throw new Error("This is for sponsors.");
+      var c = cleanScreen(o), x = db(), s = x.screens[me.user_id] || { live: null, pending: null }, direct = isAdmin(me) || !!x.trusted[me.user_id];
+      if (direct) { s.live = c; s.pending = null; } else s.pending = c;
+      s.updated = new Date().toISOString(); x.screens[me.user_id] = s; put(x); return { status: direct ? "showing" : "waiting" };
+    },
+    adminTrainQueue: async function () {
+      var me = await A().ready; if (!isAdmin(me)) return []; var x = db(), out = [];
+      Object.keys(x.promos).forEach(function (k) { var p = x.promos[k]; if (p.pending != null || p.text) out.push({ owner: k, kind: "promo", live: p.text || "", pending: p.pending, test: !!p.test }); });
+      Object.keys(x.screens).forEach(function (k) { var s = x.screens[k]; if (s.pending || (s.live && !emptyScreen(s.live))) out.push({ owner: k, kind: "screen", live: s.live, pending: s.pending }); });
+      return out;
+    },
+    adminShowTrain: async function (ownerId, kind) {
+      var me = await A().ready; if (!isAdmin(me)) throw new Error("Only Bryan can approve this."); var x = db();
+      if (kind === "promo") { var p = x.promos[ownerId]; if (p && p.pending != null) { p.text = p.pending; p.pending = null; p.test = false; } }
+      else { var s = x.screens[ownerId]; if (s && s.pending) { s.live = s.pending; s.pending = null; } }
+      put(x);
+    },
+    adminTakeDownTrain: async function (ownerId, kind) {
+      var me = await A().ready; if (!isAdmin(me)) throw new Error("Only Bryan can take this down."); var x = db();
+      if (kind === "promo") delete x.promos[ownerId]; else delete x.screens[ownerId];
+      put(x);
+    },
+    trusted: async function () { var me = await A().ready; if (!isAdmin(me)) return {}; return db().trusted; },
+    adminSetPostWithoutApproval: async function (ownerId, on) {
+      var me = await A().ready; if (!isAdmin(me)) throw new Error("Only Bryan can change this."); var x = db();
+      if (on) x.trusted[ownerId] = true; else delete x.trusted[ownerId]; put(x);
+    },
+    /* after "Delete person": their spot goes back to an empty shuttered spot and nothing of theirs is kept here */
+    adminForgetPerson: async function (ownerId) {
+      var me = await A().ready; if (!isAdmin(me)) throw new Error("Only Bryan can do this."); var x = db();
+      x.spots.forEach(function (z) { if (z.owner === ownerId) z.owner = null; });
+      x.uploads = x.uploads.filter(function (u) { return u.owner !== ownerId; });
+      delete x.offices[ownerId]; delete x.shops[ownerId]; delete x.promos[ownerId]; delete x.screens[ownerId]; delete x.trusted[ownerId];
+      put(x);
+    },
     reset: function () { localStorage.removeItem(KEY); }
   };
 
@@ -134,13 +199,18 @@
     spots: async function () { return spotsSeed(); }, adminSetSpot: notYet, settings: async function () { return { hold_office_uploads: false, hold_shop_uploads: false }; },
     adminSetHold: notYet, upload: notYet, uploadsFor: async function () { return []; }, upload1: async function () { return null; }, adminUploads: async function () { return []; },
     adminShowUpload: notYet, removeUpload: notYet, office: async function () { return { desk: "office-desk", deskPos: { x: 0, z: 0.4 }, hangings: [] }; },
-    saveOffice: notYet, shop: async function () { return { banner: { text: "", upload: null }, items: [], look_request: "" }; }, saveShop: notYet, adminShops: async function () { return {}; }
+    saveOffice: notYet, shop: async function () { return { banner: { text: "", upload: null }, items: [], look_request: "" }; }, saveShop: notYet, adminShops: async function () { return {}; },
+    /* train promos + shop screens: nothing shows on live until the SQL in db-not-applied/ is applied (panels stay blank) */
+    trainPromo: async function () { return null; }, myTrainPromo: async function () { return { text: "", pending: null, trusted: false }; }, saveTrainPromo: notYet,
+    shopScreen: async function () { return null; }, myShopScreen: async function () { return { live: cleanScreen({}), pending: null, trusted: false }; }, saveShopScreen: notYet,
+    adminTrainQueue: async function () { return []; }, adminShowTrain: notYet, adminTakeDownTrain: notYet, trusted: async function () { return {}; }, adminSetPostWithoutApproval: notYet,
+    adminForgetPerson: async function () { /* live: the admin-person edge function empties their spot (mall_spots.owner on delete set null) */ }
   };
 
   window.DesksMall = {
     api: live() ? inert : mock, /* MALL_LIVE: a live adapter gets written only after the SQL is applied */
     liveReady: MALL_LIVE,
-    isLocal: !live(), CIRCLES: CIRCLES, DESK_TYPES: DESK_TYPES, MAX_HANGINGS: MAX_HANGINGS, MAX_SHOP_ITEMS: MAX_SHOP_ITEMS,
+    isLocal: !live(), CIRCLES: CIRCLES, DESK_TYPES: DESK_TYPES, MAX_HANGINGS: MAX_HANGINGS, MAX_SHOP_ITEMS: MAX_SHOP_ITEMS, PROMO_MAX: PROMO_MAX, MAX_LINKS: MAX_LINKS,
     isAdmin: isAdmin, isEmployee: isEmployee, officeAccess: officeAccess, isSponsor: isSponsor, walkTarget: walkTarget,
     spotLabel: function (s) { var c = CIRCLES.find(function (z) { return z.key === s.circle; }); return "Spot " + (c ? c.first + s.n - 1 : s.n); }
   };

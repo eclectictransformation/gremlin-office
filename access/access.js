@@ -130,6 +130,19 @@
       if (u.account !== "employee") throw new Error("Only an employee account can also be a sponsor.");
       u.also_sponsor = !!on; u.cats = Object.assign({ explorer: false, business_tools: false, sponsor: false }, u.cats || {}); u.cats.sponsor = !!on; put(x);
     },
+    /* Delete person + Set password (Bryan t1110u). Mock: removes the sample account here; the password is only
+       checked for length and thrown away, never stored. Live goes through the admin-person edge function (NOT DEPLOYED). */
+    adminDeletePerson: async function (id) {
+      var me = await mock.me(); if (me.role !== "admin") throw new Error("Only Bryan can delete people.");
+      if (id === me.user_id) throw new Error("You can't delete your own account.");
+      var x = db(); x.users = x.users.filter(function (u) { return u.id !== id; }); x.tickets = x.tickets.filter(function (t) { return t.user !== id; }); put(x);
+    },
+    adminSetPassword: async function (id, pw) {
+      var me = await mock.me(); if (me.role !== "admin") throw new Error("Only Bryan can set passwords.");
+      if (String(pw || "").length < 8) throw new Error("The password needs at least 8 characters.");
+      if (!db().users.some(function (u) { return u.id === id; })) throw new Error("That account isn't here any more.");
+      return true; /* pw is not stored anywhere */
+    },
     adminTickets: async function () {
       var x = db(); return x.tickets.map(function (t) { var u = x.users.find(function (z) { return z.id === t.user; }) || {}; return Object.assign({ sender_name: u.name, sender_email: u.email }, t, { created_at: t.created }); });
     },
@@ -182,7 +195,10 @@
     /* Mall build: NOT set up on live Desks. These need the SQL in db-not-applied/ and an admin-create-account edge function. */
     adminCreateAccount: async function () { throw new Error("Making accounts here is not set up on Desks yet."); },
     adminSetAccount: async function (id, kind) { var c = await sb(); chk(await c.rpc("admin_set_desk_account", { p_user: id, p_account: kind })); },
-    adminSetAlsoSponsor: async function (id, on) { var c = await sb(); chk(await c.rpc("admin_set_also_sponsor", { p_user: id, p_on: !!on })); }
+    adminSetAlsoSponsor: async function (id, on) { var c = await sb(); chk(await c.rpc("admin_set_also_sponsor", { p_user: id, p_on: !!on })); },
+    /* Needs the admin-person edge function deployed on eclectic-desks (functions-not-deployed/admin-person, NOT DEPLOYED yet). */
+    adminDeletePerson: async function (id) { var c = await sb(), r = await c.functions.invoke("admin-person", { body: { action: "delete", user_id: id } }); if (r.error || !r.data || !r.data.ok) throw new Error((r.data && r.data.error) || "Delete person isn't set up on Desks yet."); },
+    adminSetPassword: async function (id, pw) { var c = await sb(), r = await c.functions.invoke("admin-person", { body: { action: "set_password", user_id: id, password: pw } }); if (r.error || !r.data || !r.data.ok) throw new Error((r.data && r.data.error) || "Set password isn't set up on Desks yet."); return true; }
   };
 
 
