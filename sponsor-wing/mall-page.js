@@ -71,7 +71,7 @@ if (!webglOK()) {
       });
     },
     onPlace: (p) => {
-      runUi(p); edgeUi(p);
+      runUi(p); edgeUi(p); $("jump").hidden = !p.jumpOK;
       if (p.floor === "up") { $("where").textContent = "Upstairs. The EXIT is " + Math.round(p.exitDist) + " m away";
         $("to-exit").hidden = !(p.exitDist > 150) || p.falling || !!p.autorun; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
       if (p.floor === "garden") { $("where").textContent = "Garden"; return; }
@@ -88,6 +88,7 @@ if (!webglOK()) {
     onLand: () => landed(),
     onBoost: () => { sfx.play("boost"); },
     onFountain: (on) => { $("ceil-zoom").hidden = !on; },
+    onArcade: (g) => openGame(g), // Dec 1: a cabinet in the Arcade: the game opens over the mall
     onTrain: (on) => trainUi(on),
     onTrainShop: (info) => promoUi(info),
   });
@@ -128,7 +129,7 @@ if (!webglOK()) {
 // First / third person (same 3rd/1st button as the office party camera). Remembered on this phone.
 {
   const CAM_KEY = "desksMall.cam", b = $("b-cam");
-  const setCam = (m) => { const mode = m === "third" ? "third" : "first"; try { localStorage.setItem(CAM_KEY, mode); } catch (e) {} mall && mall.setCam(mode); b.textContent = mode === "third" ? "1st" : "3rd"; };
+  const setCam = (m) => { const mode = m === "third" ? "third" : "first"; try { localStorage.setItem(CAM_KEY, mode); } catch (e) {} mall && mall.setCam(mode); b.textContent = mode === "third" ? "Switch to 1st person" : "Switch to 3rd person"; };
   let saved = "first"; try { saved = localStorage.getItem(CAM_KEY) === "third" ? "third" : "first"; } catch (e) {}
   setCam(saved); b.onclick = () => setCam(mall && mall.cam === "third" ? "first" : "third");
 }
@@ -138,7 +139,13 @@ if (!webglOK()) {
   ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, go, { capture: true, passive: true }));
   window.__mallMusic = MallMusic; // local preview / screenshots only
 }
-$("b-av").onclick = () => picker();
+$("b-av").onclick = () => { menuOpen(false); picker(); };
+// ---- the one Menu button (Dec 1, Bryan t1170u): avatar, map, list, camera, edit office / shop / ceiling, back to the Desks ----
+function menuOpen(on) { $("menu").hidden = !on; $("b-menu").setAttribute("aria-expanded", String(!!on)); if (on) radioOpen(false); }
+$("b-menu").onclick = (e) => { e.stopPropagation(); menuOpen($("menu").hidden); };
+$("menu").addEventListener("click", (e) => { if (e.target.closest("button,a") && e.target.id !== "b-cam") menuOpen(false); });
+document.addEventListener("pointerdown", (e) => { if (!$("menu").hidden && !e.target.closest("#menu,#b-menu")) menuOpen(false); }, true);
+addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("arcade-ov").hidden) closeGame(); else menuOpen(false); } });
 const panels = ["p-map", "p-list"];
 const toggle = (id) => panels.forEach((p) => { $(p).hidden = p === id ? !$(p).hidden : true; if (p === "p-map" && !$(p).hidden) drawMap(); });
 $("b-map").onclick = () => toggle("p-map"); $("b-list").onclick = () => toggle("p-list");
@@ -203,20 +210,33 @@ setInterval(() => { if (!$("p-map").hidden) drawMap(); }, 500);
 
 // ---- lie down (upstairs only) + the radio bar (the whole mall: floor, rides, upstairs, garden) ----
 let playing = null;
-function stopAudio() { document.querySelectorAll("#stations audio").forEach((a) => { a.pause(); }); playing = null; }
+function stopAudio() { document.querySelectorAll("#p-listen audio").forEach((a) => { a.pause(); }); playing = null; }
 function buildStations() {
   const box = $("stations"); box.innerHTML = "";
   (window.DESKS_MALL_STATIONS || []).forEach((st) => {
     const d = document.createElement("div"); d.className = "st";
     if (st.src) { d.innerHTML = "<b>" + esc(st.name) + "</b>"; const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = st.src;
-      au.addEventListener("play", () => { document.querySelectorAll("#stations audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; });
+      au.addEventListener("play", () => { document.querySelectorAll("#p-listen audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; });
       d.appendChild(au); }
     else d.innerHTML = '<span class="nc"><b>' + esc(st.name) + "</b>: not connected yet</span>";
     box.appendChild(d);
   });
 }
 buildStations();
-function radioOpen(on) { const r = $("p-listen"); r.classList.toggle("open", !!on); $("radio-bar").setAttribute("aria-expanded", String(!!on)); }
+function radioOpen(on) { const r = $("p-listen"); r.classList.toggle("open", !!on); $("radio-bar").setAttribute("aria-expanded", String(!!on)); if (on && !$("menu").hidden) menuOpen(false); }
+// Music tabs (Dec 1, Bryan t1170u): Radio and Local artists
+function musicTab(which) { [["radio", "tab-radio", "tp-radio"], ["local", "tab-local", "tp-local"]].forEach(([k, t, pnl]) => { const on = k === which; $(t).setAttribute("aria-selected", String(on)); $(t).tabIndex = on ? 0 : -1; $(pnl).hidden = !on; }); }
+$("tab-radio").onclick = () => musicTab("radio"); $("tab-local").onclick = () => musicTab("local");
+$("tab-radio").parentElement.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const to = $("tab-radio").getAttribute("aria-selected") === "true" ? "local" : "radio"; musicTab(to); $(to === "radio" ? "tab-radio" : "tab-local").focus(); e.preventDefault(); } });
+function buildLocalArtists() { // nothing is listed until Bryan adds artists (stations.js: DESKS_MALL_LOCAL_ARTISTS)
+  const box = $("local-artists"), list = window.DESKS_MALL_LOCAL_ARTISTS || []; box.innerHTML = "";
+  if (!list.length) { box.innerHTML = '<p class="small">No local artists here yet.</p>'; return; }
+  list.forEach((a) => { const d = document.createElement("div"); d.className = "st"; d.innerHTML = "<b>" + esc(a.name) + "</b>";
+    if (a.src) { const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = a.src;
+      au.addEventListener("play", () => { document.querySelectorAll("#p-listen audio").forEach((o) => { if (o !== au) o.pause(); }); playing = au; }); d.appendChild(au); }
+    box.appendChild(d); });
+}
+buildLocalArtists();
 $("radio-bar").onclick = () => radioOpen(!$("p-listen").classList.contains("open"));
 // Get up does NOT stop the radio (Bryan t1037u). Only leaving the mall page does.
 // Entering the mall starts LTBR Ambient (the station already in stations.js). If the browser blocks autoplay, it stays
@@ -224,7 +244,7 @@ $("radio-bar").onclick = () => radioOpen(!$("p-listen").classList.contains("open
 if (mall) {
   $("p-listen").hidden = false;
   const AUTO_SRC = "https://stream.ltbr.fm/ambient-nodj";
-  const auto = [...document.querySelectorAll("#stations audio")].find((a) => a.src === AUTO_SRC);
+  const auto = [...document.querySelectorAll("#p-listen audio")].find((a) => a.src === AUTO_SRC);
   if (auto) {
     auto.preload = "auto"; let tries = 0;
     const kick = () => { if (playing || tries > 1 || edgeOn) return; tries++; const p = auto.play(); if (p && p.catch) p.catch(() => {}); };
@@ -244,6 +264,9 @@ function runUi(p) {
   const zone = (p.floor === "up" || p.floor === "garden") && !p.falling && !p.autorun && p.runOK; // runOK is false on the escalator, lying down, on the train
   $("run").hidden = !zone; $("run").setAttribute("aria-pressed", String(!!p.running));
 }
+// Jump (Dec 1, t1170u): the button on phones (space bar on a keyboard). pointerdown so it works while the stick is held.
+$("jump").addEventListener("pointerdown", (e) => { e.preventDefault(); if (mall) mall.jump(); });
+$("jump").addEventListener("click", (e) => { if (e.detail === 0 && mall) mall.jump(); }); // keyboard / switch access
 $("run").onclick = () => { if (!mall) return; const on = mall.setRun(!mall.running); $("run").setAttribute("aria-pressed", String(on)); };
 
 // ---- upstairs, far out (t1165u): help at 1,000 m, wind past the last barrier, the boost pad, the fall, the landing ----
@@ -270,7 +293,7 @@ function edgeUi(p) {
   $("help-run").hidden = !(up && p.help); $("boost-ask").hidden = !(up && p.onPad && !p.falling);
   const want = up && (p.edge || p.falling); // past the last barrier: the radio stops, only wind (through the fall too)
   if (want !== edgeOn) { edgeOn = want;
-    if (want) { const on = [...document.querySelectorAll("#stations audio")].find((a) => !a.paused); if (on) { edgeHeld = on; on.pause(); } sfx.windOn(true); }
+    if (want) { const on = [...document.querySelectorAll("#p-listen audio")].find((a) => !a.paused); if (on) { edgeHeld = on; on.pause(); } sfx.windOn(true); }
     else { sfx.windOn(false); radioBack(); } }
 }
 function radioBack() { const a = edgeHeld; edgeHeld = null; if (a) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } }
@@ -333,7 +356,7 @@ async function openShopScreen(spotId) {
   else {
     if (scr.podcast) {
       const au = document.createElement("audio"); au.controls = true; au.preload = "none"; au.src = scr.podcast; au.id = "shop-podcast";
-      au.addEventListener("play", () => { const on = [...document.querySelectorAll("#stations audio")].find((a) => !a.paused); if (on) { podcastHeld = on; on.pause(); } });
+      au.addEventListener("play", () => { const on = [...document.querySelectorAll("#p-listen audio")].find((a) => !a.paused); if (on) { podcastHeld = on; on.pause(); } });
       au.addEventListener("pause", radioResume); au.addEventListener("ended", radioResume); body.appendChild(au); }
     const links = document.createElement("div"); links.className = "links";
     const add = (url, label) => { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label || hostOf(url); links.appendChild(a); };
@@ -346,5 +369,24 @@ async function openShopScreen(spotId) {
 function closeShopScreen() { const au = $("shop-podcast"); if (au) au.pause(); $("m-shop").hidden = true; $("m-shop-body").innerHTML = ""; }
 $("m-shop-x").onclick = closeShopScreen;
 // if a radio station is started while the podcast plays, the podcast stops
-document.addEventListener("play", (e) => { if (e.target && e.target.closest && e.target.closest("#stations")) { const au = $("shop-podcast"); if (au && !au.paused) { podcastHeld = null; au.pause(); } } }, true);
+document.addEventListener("play", (e) => { if (e.target && e.target.closest && e.target.closest("#p-listen")) { const au = $("shop-podcast"); if (au && !au.paused) { podcastHeld = null; au.pause(); } } }, true);
 window.__mallTrain = { openShopScreen, promos, loadPromos }; // local preview / screenshots only
+
+// ---- the Arcade (Dec 1 2026, Bryan t1173u): the game fills the screen over the mall. Close puts you back at the cabinet.
+// While a game is open the mall stops moving and drawing, and the radio pauses (it picks up again on Close). ----
+var gameHeld = null;
+function openGame(g) {
+  if (!g || !g.src || !mall) return; menuOpen(false); radioOpen(false); panels.forEach((id) => { $(id).hidden = true; });
+  const on = [...document.querySelectorAll("#p-listen audio")].find((a) => !a.paused); if (on) { gameHeld = on; on.pause(); }
+  mall.setPaused(true); $("arcade-ov-h").textContent = g.label; const f = $("arcade-ov-f"); f.title = g.label; f.src = g.src; $("arcade-ov").hidden = false;
+  try { $("arcade-ov-x").focus(); } catch (e) {}
+}
+function closeGame() {
+  const f = $("arcade-ov-f"); f.src = "about:blank"; $("arcade-ov").hidden = true; if (mall) mall.setPaused(false);
+  const a = gameHeld; gameHeld = null; if (a) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
+}
+$("arcade-ov-x").onclick = closeGame;
+$("arcade-ov-f").addEventListener("load", () => { const f = $("arcade-ov-f");
+  try { const d = f.contentDocument; if (d && d.head && f.src !== "about:blank") { const st = d.createElement("style"); st.textContent = ".desks-bar{display:none!important}"; d.head.appendChild(st); } } catch (e) {} // the game page's own "Back to the Desks" bar would leave the mall from inside the frame
+  try { if (!$("arcade-ov").hidden) f.contentWindow.focus(); } catch (e) {} });
+window.__mallArcade = { openGame, closeGame }; // local preview / screenshots only

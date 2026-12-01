@@ -58,10 +58,12 @@ export function circleGeom(C) {
 // Rooms off the hub: the arcade (NE face), the escalator (NW face). The entrance face (south) has three doors.
 // t1165u: the three giant doorways. Each opens into its own room. offset: metres along roomOff(R).side from the middle
 // of that hub wall. Arcade: doors to games that already exist. Movie theater and Library: coming soon.
+// Dec 1 2026 (Bryan t1170u): the name signs over these doorways were cut off by the 20 ft ceiling (the sign sat at
+// top + 0.75 m and ran past 6.1 m). top 5.3 -> 3.9 brings the whole sign down under the ceiling and into view.
 export const BIG_ROOMS = [
-  { key: "arcade", label: "Arcade", angle: 60, offset: -5.6, w: 9, d: 12, opening: 5.6, top: 5.3 },
-  { key: "theater", label: "Movie theater", angle: 60, offset: 5.6, w: 9, d: 12, opening: 5.6, top: 5.3, soon: true },
-  { key: "library", label: "Library", angle: 300, offset: -6.5, w: 9, d: 12, opening: 5.6, top: 5.3, soon: true },
+  { key: "arcade", label: "Arcade", angle: 60, offset: -5.6, w: 9, d: 12, opening: 5.6, top: 3.9 },
+  { key: "theater", label: "Movie theater", angle: 60, offset: 5.6, w: 9, d: 12, opening: 5.6, top: 3.9, soon: true },
+  { key: "library", label: "Library", angle: 300, offset: -6.5, w: 9, d: 12, opening: 5.6, top: 3.9, soon: true },
 ];
 export const ARCADE = BIG_ROOMS[0];
 // Escalator: bigger for the 20 ft ceiling (was w 4.4, d 7, opening 3.2). Longer run so the climb stays walkable.
@@ -85,7 +87,7 @@ export const ENTRANCE = { angle: 180, doors: [
   { key: "desks", label: "Back to the Desks", href: "../", offset: -9.6 },
   { key: "world", label: "Gremlin World", href: "../world.html", offset: -6.8 },
   { key: "office", label: "Employee office", href: null, offset: -4.0 },
-  { key: "gallery", label: "Art gallery", href: "gallery/", offset: 5.2, grand: { w: 5.2, top: 5.5, d: 3.2 } },
+  { key: "gallery", label: "Art gallery", href: "gallery/", offset: 5.2, grand: { w: 5.2, top: 4.9, d: 3.2 } }, // Dec 1: top 5.5 -> 4.9 (sign lower, in view)
 ] };
 // where a door sits on the entrance wall (al: along the wall, inward: into the mall)
 export function entranceFrame() { const f = hubFace(ENTRANCE.angle), m = [(f[0][0] + f[1][0]) / 2, (f[0][1] + f[1][1]) / 2], L = Math.hypot(f[1][0] - f[0][0], f[1][1] - f[0][1]);
@@ -94,7 +96,18 @@ export function entranceFrame() { const f = hubFace(ENTRANCE.angle), m = [(f[0][
 export const FOUNTAIN_HUB = { r: 4.2 }, FOUNTAIN_CIRCLE = { r: 2.5 };
 export function fountains() { return [{ key: "hub", label: "Big fountain", x: 0, z: 0, r: FOUNTAIN_HUB.r, big: true },
   ...CIRCLES.map((C) => { const g = circleGeom(C); return { key: C.key, label: "Fountain (" + C.label + ")", x: g.center[0], z: g.center[1], r: FOUNTAIN_CIRCLE.r }; })]; }
-// Arcade: another way into games that already exist (titles from the Explore tiles).
+// Arcade (Dec 1 2026, Bryan t1173u): people stay in the mall. The Arcade is a walk-in room with cabinets; walk up to one
+// (or click / tap it) and the game opens full screen over the mall, with a Close button. side: "L" / "R" wall or "B" back
+// wall; u: metres in from the doorway; v: metres across (back wall only). src: null = coming soon (nothing to play yet).
+// The game files themselves are not touched (workshop/pieces/game.js stays as it is); the cabinet just loads the page.
+export const ARCADE_CABINETS = [
+  { key: "pieces", label: "PIECES", src: "../workshop/pieces/", side: "L", u: 4.0, sprite: true },
+  { key: "bowling", label: "Gremlin Bowling", src: "../workshop/bowling/", side: "L", u: 6.8 },
+  { key: "dance", label: "Dance game", src: null, side: "B", v: 0 },
+  { key: "soon-1", label: "Coming soon", src: null, side: "R", u: 4.0 },
+  { key: "soon-2", label: "Coming soon", src: null, side: "R", u: 6.8 },
+];
+// (before Dec 1: doors out of the mall to these pages. Kept for reference only; nothing uses it now.)
 export const ARCADE_LINKS = [
   { key: "workshop", label: "Pip's Workshop", href: "../workshop/" },
   { key: "game_nook", label: "The Game Nook", href: "../game-nook/" },

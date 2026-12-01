@@ -4,11 +4,26 @@ html,body{margin:0;height:100%;background:#dcd6c6;overflow:hidden}
 #mall canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .2s}
 .hud{position:fixed;z-index:20;font:600 .92rem/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1A1A18}
 .hud .chip{display:inline-block;background:#F1EDE2;border:2px solid #1A1A18;border-radius:10px;padding:.4rem .65rem;box-shadow:2px 2px 0 #54664A}
-#hud-tl{top:.6rem;left:.6rem;display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;max-width:min(26rem,60vw)}
-#hud-bl{left:.6rem;bottom:.6rem;display:flex;gap:.4rem;flex-wrap:wrap;align-items:flex-end}
+/* Dec 1 2026 (Bryan t1170u): top = info (left) + Menu and Listen to music (right); bottom = joystick + controls only */
+#hud-top{position:fixed;z-index:30;top:max(.6rem,env(safe-area-inset-top));left:.6rem;right:.6rem;display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;pointer-events:none}
+#hud-top .hud{position:relative;pointer-events:none}
+#hud-top .hud>*{pointer-events:auto}
+#hud-tl{display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;min-width:0;flex:1 1 auto;max-width:26rem}
+#hud-tl .chip{max-width:100%;box-sizing:border-box}
+#hud-tr{display:flex;flex-direction:column;gap:.4rem;align-items:flex-end;flex:0 0 auto;width:13rem}
+#b-menu{display:inline-flex;align-items:center;gap:.5rem}
+#b-menu::after{content:"";width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid currentColor;transition:transform .25s ease}
+#b-menu[aria-expanded=true]::after{transform:rotate(180deg)}
+.menu{position:absolute;top:calc(42px + .45rem);right:0;z-index:36;width:min(17rem,calc(100vw - 1.2rem));box-sizing:border-box;background:#F1EDE2;border:2px solid #1A1A18;border-radius:12px;box-shadow:3px 3px 0 #54664A;padding:.5rem;display:flex;flex-direction:column;gap:.35rem}
+.menu .da-btn{width:100%;box-sizing:border-box;justify-content:flex-start;text-align:left;display:flex;align-items:center}
+.menu .menu-me{display:flex;gap:.5rem;align-items:center}
+.menu .menu-me .da-btn{flex:1}
 #hud-bc{left:50%;bottom:.6rem;transform:translateX(-50%);display:flex;flex-direction:column;gap:.35rem;align-items:center;width:min(24rem,calc(100vw - 1.2rem));pointer-events:none}
 #hud-bc>*{pointer-events:auto}
-#hud-bc{z-index:22} /* the open radio sits over the bottom-left buttons until it is collapsed */
+#hud-bc{z-index:22}
+#ctl-row{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:center;pointer-events:none}
+#ctl-row>*{pointer-events:auto}
+#jump{display:none}
 #acts{display:flex;flex-direction:column;gap:.35rem;align-items:center}
 .hud .da-btn{min-height:42px;padding:.5rem .8rem}
 .panel{position:fixed;z-index:40;top:3.6rem;right:.6rem;width:min(25rem,calc(100vw - 1.2rem));max-height:calc(100vh - 5rem);overflow:auto;background:#F1EDE2;border:2px solid #1A1A18;border-radius:12px;box-shadow:3px 3px 0 #54664A;padding:.8rem 1rem;font:0.95rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -29,17 +44,22 @@ html,body{margin:0;height:100%;background:#dcd6c6;overflow:hidden}
 .picks canvas{width:100%;image-rendering:pixelated;display:block}
 .small{font-size:.85rem;color:#3d3d37;font-weight:400}
 .ex-tag{background:#F6E3D3;border:2px dashed #B8775A;border-radius:8px;padding:.2rem .5rem;font-weight:700;color:#7a4a33}
-#me-av{width:48px;height:56px;image-rendering:pixelated;background:#fff;border:2px solid #1A1A18;border-radius:8px}
+#me-av{flex:0 0 auto;width:40px;height:46px;image-rendering:pixelated;background:#fff;border:2px solid #1A1A18;border-radius:8px}
 .listen audio{width:100%;margin:.2rem 0 .5rem}
-/* Upstairs radio: a short bar along the bottom; the stations open from it and collapse back into it (animated). */
-.radio{align-self:stretch;background:#F1EDE2;border:2px solid #1A1A18;border-radius:12px;box-shadow:3px 3px 0 #54664A;overflow:hidden;font:0.95rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+/* Music: a short bar under the Menu button; the tabs open down from it and collapse back into it (animated). */
+.radio{align-self:stretch;width:100%;box-sizing:border-box;transition:width .3s ease;background:#F1EDE2;border:2px solid #1A1A18;border-radius:12px;box-shadow:3px 3px 0 #54664A;overflow:hidden;font:0.95rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .radio-bar{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;padding:.55rem .9rem;border:0;background:#54664A;color:#fff;font:700 1rem system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;touch-action:manipulation}
-.radio-bar::after{content:"";width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:9px solid #fff;transition:transform .35s ease}
+.radio-bar::after{content:"";width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:9px solid #fff;transition:transform .35s ease}
+.radio.open{align-self:flex-end;width:min(24rem,calc(100vw - 1.2rem))}
+.radio .tabs{display:flex;gap:.35rem;margin:.6rem 0 .2rem}
+.radio [role=tab]{flex:1;min-height:40px;border:2px solid #1A1A18;border-radius:9px;background:#fff;color:#1A1A18;font:700 .95rem system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;touch-action:manipulation}
+.radio [role=tab][aria-selected=true]{background:#54664A;color:#fff}
+.radio [role=tab]:focus-visible{outline:3px solid #B8775A;outline-offset:2px}
 .radio.open .radio-bar::after{transform:rotate(180deg)}
 .radio-bar:hover{background:#3A4A33}
 .radio-bar:focus-visible{outline:3px solid #B8775A;outline-offset:-3px}
 .radio-body{max-height:0;overflow:hidden;transition:max-height .45s ease}
-.radio.open .radio-body{max-height:min(55vh,26rem);overflow:auto}
+.radio.open .radio-body{max-height:min(62vh,30rem);overflow:auto}
 .radio-in{padding:.2rem 1rem .8rem}
 .radio h3{font:700 .95rem system-ui;margin:.7rem 0 .3rem;color:#3A4A33}
 /* Walk joystick: same size and place as the office one (desks-preview-q7m4 .o3-joy), restyled solid like an arcade button. */
@@ -48,17 +68,23 @@ html,body{margin:0;height:100%;background:#dcd6c6;overflow:hidden}
 .mjoy.held .mknob{background:#3A4A33;box-shadow:inset 0 4px 0 #2b3826,2px 2px 0 #1A1A18}
 @media (pointer:coarse){
   .mjoy{display:block}
-  /* keep the bottom-left buttons clear of the stick, like the office does */
-  #hud-bl{bottom:calc(1.4rem + 120px + .6rem);max-width:calc(100vw - 1.2rem)}
-  /* actions, Lie down and the radio sit bottom right, beside the stick */
-  #hud-bc{left:auto;right:.6rem;transform:none;align-items:flex-end;width:min(22rem,calc(100vw - 120px - 2.4rem))}
+  /* actions and the controls (Run, Jump, Get up, Lie down) sit bottom right, beside the stick. Nothing else down here. */
+  #hud-bc{left:auto;right:.6rem;bottom:1.4rem;transform:none;align-items:flex-end;width:min(22rem,calc(100vw - 120px - 2.4rem))}
   #acts{align-items:flex-end}
+  #ctl-row{justify-content:flex-end}
+  #jump{display:inline-flex;align-items:center;justify-content:center;min-width:5.2rem;min-height:56px;font-size:1.05rem;border-radius:28px}
+  #jump[hidden]{display:none!important}
+  #run{min-height:56px;min-width:5.2rem;border-radius:28px}
+}
+@media (max-width:560px){
+  #hud-tr{width:11.5rem}
+  .radio-bar{padding:.5rem .7rem;font-size:.95rem}
 }
 @media (pointer:coarse) and (max-height:500px){
   .mjoy{width:110px;height:110px;bottom:.9rem}.mknob{left:22px;top:22px}
-  #hud-bl{bottom:calc(.9rem + 110px + .5rem)}
-  #hud-bc{width:min(22rem,calc(100vw - 110px - 2.4rem))}
-  .radio.open .radio-body{max-height:calc(100vh - 9rem)}
+  #hud-bc{bottom:.9rem;width:min(22rem,calc(100vw - 110px - 2.4rem))}
+  .radio.open .radio-body{max-height:calc(100vh - 7rem)}
+  .menu{max-height:calc(100vh - 5rem);overflow:auto}
 }
 .listen .st{margin:.35rem 0}
 .listen .nc{color:#5d5d55}
