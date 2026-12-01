@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>The Mall &middot; The Gremlin Desks</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../access/page.css">
+<link rel="stylesheet" href="../access/access.css">
+<link rel="stylesheet" href="mall.css">
+<style>
+/* Run toggle + Grimble tour train + shop screen (Bryan t1101u-t1109u). Kept here so mall.css is unchanged. */
+#run[aria-pressed="true"]{background:#B8775A;border-color:#1A1A18;color:#fff;box-shadow:inset 0 0 0 3px #f3d98b}
+#run[aria-disabled="true"]{opacity:.55}
+#run-note{background:#8a2d1d;color:#fff;border-color:#1A1A18}
+body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #jump, body.on-train #acts, body.on-train #lie, body.on-train #sit-up, body.on-train #to-exit, body.on-train #run, body.on-train #p-map, body.on-train #p-list{display:none!important}
+#hud-train{position:fixed;left:50%;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top));display:flex;gap:.4rem;align-items:center;z-index:32}
+#hud-train[hidden]{display:none}
+/* t1165u: Disembark flashes 5 times when the ride starts, then stays steady */
+#t-disembark{font-size:1.05rem;padding:.55rem 1.3rem;background:#8a2d1d;color:#fff;border-color:#1A1A18;animation:t-flash 1s steps(2,jump-none) 5}
+@keyframes t-flash{0%{background:#8a2d1d;color:#fff}100%{background:#f3d98b;color:#1A1A18}}
+@media (prefers-reduced-motion:reduce){#t-disembark{animation-duration:2s}}
+@media (max-width:560px){body.on-train #hud-tl .chip{display:none!important}#hud-train{top:calc(max(12px,env(safe-area-inset-top)) + 58px)}}
+#m-rules .card{max-width:24rem}
+#m-rules p{margin:.2rem 0 .8rem;font-size:1.02rem;line-height:1.45}
+#t-promo .t-btns{display:flex;gap:.5rem;flex-wrap:wrap}
+#t-promo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));width:min(26rem,calc(100vw - 24px));background:#F1EDE2;border:2px solid #1A1A18;border-radius:14px;box-shadow:3px 3px 0 #54664A;padding:.75rem .9rem;z-index:31}
+#t-promo[hidden]{display:none}
+#t-promo h3{margin:0 0 .25rem;font:700 1.05rem Georgia,serif;color:#3A4A33}
+#t-promo p{margin:.2rem 0 .6rem;white-space:pre-wrap}
+.tag-test{display:inline-block;background:#8a2d1d;color:#fff;font:700 .72rem system-ui;border-radius:6px;padding:.1rem .4rem;margin-left:.4rem;vertical-align:middle}
+#m-shop .card{max-width:30rem}
+#m-shop .links a{display:block;margin:.35rem 0;word-break:break-all}
+#m-shop audio{width:100%;margin:.3rem 0 .6rem}
+/* t1165u: help run, boost pad prompt, the fall's sponsor lines, the landing, fountain zoom */
+#help-run{font-size:1.05rem;padding:.55rem 1.2rem;background:#8a2d1d;color:#fff;border-color:#1A1A18;animation:t-flash 1s steps(2,jump-none) infinite}
+@media (prefers-reduced-motion:reduce){#help-run{animation-duration:2s}}
+#boost-ask{display:flex;gap:.5rem;align-items:center;background:#111;color:#f5c518;border:2px solid #f5c518;border-radius:12px;padding:.45rem .7rem;font:700 1.02rem system-ui}
+#boost-ask[hidden]{display:none}
+#boost-ask button{background:#f5c518;color:#111;border-color:#111}
+#fall-ad,#fall-msg{position:fixed;left:50%;transform:translateX(-50%);top:18%;z-index:40;text-align:center;width:min(30rem,calc(100vw - 28px));pointer-events:none}
+#fall-ad[hidden],#fall-msg[hidden]{display:none}
+#fall-ad .fa-line,#fall-msg{font:700 1.35rem Georgia,serif;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.55);margin:0 0 .6rem}
+#fall-ad .fa-card{background:#F1EDE2;border:2px solid #1A1A18;border-radius:14px;box-shadow:3px 3px 0 #54664A;padding:.8rem 1rem}
+#fall-ad .fa-card b{display:block;font:700 1.15rem Georgia,serif;color:#3A4A33}
+#fall-ad .fa-card p{margin:.4rem 0 0;white-space:pre-wrap}
+#fall-ad .fa-card img{display:block;max-width:100%;max-height:30vh;margin:0 auto .5rem;border-radius:8px}
+#fall-ad .fa-card img[hidden]{display:none}
+#boom{position:fixed;inset:0;z-index:45;pointer-events:none;background:radial-gradient(circle at 50% 60%,#fff8d6 0%,#ffc35a 28%,#e2572b 55%,rgba(60,20,10,0) 78%);opacity:0}
+#boom[hidden]{display:none}
+#boom.go{animation:boom 1.2s ease-out forwards}
+@keyframes boom{0%{opacity:0}8%{opacity:1}100%{opacity:0}}
+#ceil-zoom{display:flex;gap:.4rem}
+/* Dec 1 2026: the arcade overlay */
+#arcade-ov{position:fixed;inset:0;z-index:80;background:#0b0d0b;display:flex;flex-direction:column}
+#arcade-ov[hidden]{display:none}
+#arcade-ov .ov-bar{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:calc(.4rem + env(safe-area-inset-top)) .6rem .4rem;background:#3A4A33;color:#F1EDE2;font:700 1.05rem Georgia,serif}
+#arcade-ov .ov-bar .da-btn{min-height:42px;padding:.45rem 1.1rem;font-size:1rem}
+#arcade-ov iframe{flex:1;width:100%;border:0;background:#000;display:block}
+#ceil-zoom[hidden]{display:none}
+</style>
+<script>
+/* Dec 1 2026 (Bryan t1167u): a double tap must never zoom the page (it messed up the fountain view). Pinch zooms only the
+   ceiling (the mall's own code), the wheel and the Zoom buttons too. Same idea as touch-guard.js in Gremlin World. */
+(function () {
+  ["gesturestart", "gesturechange", "gestureend"].forEach(function (k) { document.addEventListener(k, function (e) { e.preventDefault(); }, { passive: false }); });
+  document.addEventListener("dblclick", function (e) { if (!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) e.preventDefault(); }, { passive: false });
+  var lastEnd = 0;
+  document.addEventListener("touchend", function (e) { var t = e.target; if (t.closest && t.closest("button,a,input,select,textarea,audio,iframe,[role=tab]")) { lastEnd = 0; return; }
+    var now = Date.now(); if (now - lastEnd < 320 && e.touches.length === 0) e.preventDefault(); lastEnd = now; }, { passive: false });
+  document.addEventListener("touchmove", function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+})();
+</script>
+<script src="../access/config.js"></script>
+<script src="../access/access.js" data-root="../" data-bar="off"></script>
+<script src="../access/categories.js"></script>
+<script src="../access/mall-store.js"></script>
+<script src="../access/gallery-store.js"></script>
+<script src="../access/ceiling-store.js"></script>
+<script src="../access/walk-in.js"></script>
+<script src="gh-sprites.js"></script>
+<script src="space-worms.js"></script>
+</head>
+<body>
+<!-- The mall. Anyone can walk it (guests too). It replaces the empty Sponsor Wing at this same address. -->
+<div id="mall" aria-label="The mall"></div>
+
+<!-- Dec 1 2026 (Bryan t1170u): less clutter. Top: where you are + the online count on the left, one Menu button and
+     Listen to music on the right. Bottom: only the joystick (phones) and the controls (actions, Run, Jump, Get up...). -->
+<div id="hud-top">
+  <div class="hud" id="hud-tl">
+    <span class="chip" id="where" aria-live="polite">The mall</span>
+    <span class="chip" id="online" aria-live="polite"></span>
+    <span class="chip" id="online-real" hidden></span>
+    <span class="ex-tag" id="ex-tag" hidden>Example data: the named walkers are not real people</span>
+    <!-- upstairs: moved up here from the bottom right so it's hard to hit by accident -->
+    <button class="da-btn" type="button" id="to-exit" hidden>Back to the EXIT</button>
+  </div>
+  <div class="hud" id="hud-tr">
+    <button class="da-btn" type="button" id="b-menu" aria-expanded="false" aria-controls="menu">Menu</button>
+    <div class="menu" id="menu" hidden role="menu" aria-label="Menu">
+      <div class="menu-me"><canvas id="me-av" width="96" height="112" title="You" aria-label="Your avatar"></canvas><button class="da-btn ghost" type="button" id="b-av" role="menuitem">Change avatar</button></div>
+      <button class="da-btn ghost" type="button" id="b-map" role="menuitem">Map</button>
+      <button class="da-btn ghost" type="button" id="b-list" role="menuitem">List of places</button>
+      <button class="da-btn ghost" type="button" id="b-cam" role="menuitem">Switch to 3rd person</button>
+      <a class="da-btn ghost" id="ed-office" href="editor/?kind=office" hidden role="menuitem">Edit my office</a>
+      <a class="da-btn ghost" id="ed-shop" href="editor/?kind=shop" hidden role="menuitem">Edit my shop</a>
+      <a class="da-btn ghost" id="ed-ceiling" href="ceiling/" hidden role="menuitem">My ceiling panel</a>
+      <a class="da-btn ghost" href="../" role="menuitem">&larr; Back to the Desks</a>
+    </div>
+    <!-- Music (was "Listen to radio"): tap to open, tap again to close. Two tabs: Radio and Local artists. -->
+    <section class="radio listen" id="p-listen" hidden aria-label="Music">
+      <button class="radio-bar" type="button" id="radio-bar" aria-expanded="false" aria-controls="radio-body">Listen to music</button>
+      <div class="radio-body" id="radio-body">
+        <div class="radio-in">
+          <div class="tabs" role="tablist" aria-label="Music">
+            <button type="button" role="tab" id="tab-radio" aria-selected="true" aria-controls="tp-radio">Radio</button>
+            <button type="button" role="tab" id="tab-local" aria-selected="false" aria-controls="tp-local" tabindex="-1">Local artists</button>
+          </div>
+          <div role="tabpanel" id="tp-radio" aria-labelledby="tab-radio">
+            <h3>Radio stations</h3>
+            <div id="stations"></div>
+            <h3>Bryan's podcasts</h3>
+            <p class="small" id="bryan-podcasts">Nothing here yet.</p>
+            <h3>Bryan's audiobooks</h3>
+            <p class="small" id="bryan-audiobooks">Nothing here yet.</p>
+          </div>
+          <div role="tabpanel" id="tp-local" aria-labelledby="tab-local" hidden>
+            <div id="local-artists"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="hud" id="hud-bc">
+  <div id="acts"></div>
+  <button class="da-btn" type="button" id="help-run" hidden>Would you like help?</button>
+  <div id="boost-ask" hidden role="group" aria-label="Boost pad"><span>Would you like a boost?</span><button class="da-btn" type="button" id="boost-yes">Yes</button></div>
+  <div id="ceil-zoom" hidden><button class="da-btn" type="button" id="z-in">Zoom in</button><button class="da-btn ghost" type="button" id="z-out">Zoom out</button></div>
+  <div id="ctl-row">
+    <button class="da-btn" type="button" id="lie" hidden>Lie down</button>
+    <button class="da-btn" type="button" id="sit-up" hidden>Get up</button>
+    <button class="da-btn" type="button" id="run" hidden aria-pressed="false">Run</button>
+    <button class="da-btn" type="button" id="jump" hidden>Jump</button>
+  </div>
+</div>
+
+<!-- Walk: the office round joystick (same size), solid arcade look. Drag the mall itself to look around. -->
+<div class="mjoy" id="joy" aria-label="Walk"><div class="mknob" id="knob"></div></div>
+
+<section class="panel" id="p-map" hidden aria-labelledby="p-map-h">
+  <button class="da-btn ghost x" type="button" data-close>Close</button>
+  <h2 id="p-map-h">Mall map</h2>
+  <canvas id="map-cv" width="760" height="760" aria-label="Mall map. Tap a spot to go there."></canvas>
+  <p class="small" id="map-note">Tap a spot on the map, or use the List, to appear in front of it.</p>
+</section>
+
+<section class="panel" id="p-list" hidden aria-labelledby="p-list-h">
+  <button class="da-btn ghost x" type="button" data-close>Close</button>
+  <h2 id="p-list-h">Everywhere in the mall</h2>
+  <p class="small">Walk there, or tap a place to appear right in front of it.</p>
+  <div class="plist" id="plist"></div>
+</section>
+
+<div class="modal" id="m-av" hidden role="dialog" aria-modal="true" aria-labelledby="m-av-h">
+  <div class="card">
+    <h2 id="m-av-h" style="font:700 1.2rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .4rem">Pick your avatar</h2>
+    <p class="small">For now these are the fighters from PIECES. Other people in the mall see this avatar, and your name only if you're signed in.</p>
+    <div class="picks" id="picks"></div>
+    <p style="margin:.8rem 0 0"><button class="da-btn" type="button" id="av-go">Walk in</button></p>
+  </div>
+</div>
+
+<!-- The Grimble tour train: a flashing Disembark button top centre while you ride (Bryan t1118u) -->
+<div id="hud-train" hidden>
+  <button class="da-btn" type="button" id="t-disembark">Disembark</button>
+</div>
+<!-- The train rules, when you get on (Bryan's words, t1118u) -->
+<div class="modal" id="m-rules" hidden role="dialog" aria-modal="true" aria-label="Train rules">
+  <div class="card">
+    <p id="m-rules-txt">Keep all hands, limbs, and tentacles inside at all times. You can get off the train at any time. If you want to visit any shop, there will be a chance in front of every station.</p>
+    <p style="margin:0"><button class="da-btn" type="button" id="m-rules-ok">OK</button></p>
+  </div>
+</div>
+<!-- At each shop stop: its approved promo (if any) and two buttons -->
+<section id="t-promo" hidden aria-live="polite">
+  <h3 id="t-promo-h"></h3>
+  <p id="t-promo-txt"></p>
+  <div class="t-btns"><button class="da-btn" type="button" id="t-more">Stay here and hear more</button><button class="da-btn ghost" type="button" id="t-getoff">Get off here</button></div>
+</section>
+<!-- The shop screen: whatever the owner set up (intro podcast episode, website, other links). Links open in a new window. -->
+<div class="modal" id="m-shop" hidden role="dialog" aria-modal="true" aria-labelledby="m-shop-h">
+  <div class="card">
+    <h2 id="m-shop-h" style="font:700 1.2rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .4rem"></h2>
+    <div id="m-shop-body"></div>
+    <p style="margin:.8rem 0 0"><button class="da-btn ghost" type="button" id="m-shop-x">Close</button></p>
+  </div>
+</div>
+
+<!-- Arcade (Dec 1 2026): the game fills the screen over the mall; Close puts you back at the cabinet -->
+<div id="arcade-ov" hidden role="dialog" aria-modal="true" aria-labelledby="arcade-ov-h">
+  <div class="ov-bar"><b id="arcade-ov-h"></b><button class="da-btn" type="button" id="arcade-ov-x">Close</button></div>
+  <iframe id="arcade-ov-f" title="Arcade game" src="about:blank" allow="autoplay; fullscreen; gamepad" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-modals"></iframe>
+</div>
+<div id="fall-ad" hidden aria-live="polite"><p class="fa-line" id="fa-line"></p><div class="fa-card"><img id="fa-img" alt="" hidden><b id="fa-name"></b><p id="fa-text"></p></div></div>
+<div id="fall-msg" hidden aria-live="polite">Now back to the mall</div>
+<div id="boom" hidden></div>
+<div id="nogl" hidden></div>
+
+<script src="stations.js"></script>
+<script type="module" src="mall-page.js"></script>
+</body>
+</html>

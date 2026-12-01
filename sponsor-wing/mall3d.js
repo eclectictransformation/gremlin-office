@@ -475,7 +475,7 @@ export function startMall(root, opts) {
   });
   const gardenWalk = (x, z) => Math.abs(x) < 38 && z < GZ - 0.4 && z > -45 && !gardenSolids.some(([cx, cz, hx, hz]) => Math.abs(x - cx) < hx + R && Math.abs(z - cz) < hz + R);
 
-  // ================= people and NPC walkers (GH sprites + station space worms) =================
+  // ================= people and NPC walkers (GH sprites + station space worms + conductor Grimble) =================
   const GH = window.GHSprites, CW = 96, CH = 112, OY = 108, MPX = 0.03;
   const sprites = new Map();
   function spriteFor(key, sceneFor) {
@@ -518,12 +518,15 @@ export function startMall(root, opts) {
   function spreadWanderer(key, sprite, gi, leg) { leg += 1; const g = geoms[gi % geoms.length]; const route = routeTo(g); const i = leg, f = rnd(0.2, 0.8);
     const a = route[i - 1], b = route[i]; return { key, sprite, name: null, x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, route, i, wait: rnd(0, 2) }; }
   // Unlabeled NPC walkers (Bryan t1035u-t1036u). They only walk: no names, no click, no story. NOT people: never in the online count.
-  // 3 existing GH fighter avatars + 3 friendly space worms copied from the space station game (2 purple worm, 1 orange spitworm).
+  // 3 existing GH fighter avatars + 3 friendly space worms copied from the space station game (2 purple worm, 1 orange spitworm)
+  // + conductor Grimble (Moth's final PNG sheet, same 96x112 / render API as the worms; walk cycle, side idle when he pauses).
   const ids = GH ? GH.FIGHTERS.map((f) => f.id) : [];
   const SW = window.SpaceWorms;
+  const GC = window.GrimbleConductor;
   const npcs = [
     ...(ids.length ? [0, 1, 2].map((i) => spreadWanderer("avatar-" + i, ids[(i + 1) % ids.length], i, 3)) : []),
     ...(SW ? ["worm", "worm", "spitworm"].map((id, i) => spreadWanderer("worm-" + i, id, i + 1, 5)) : []),
+    ...(GC ? [spreadWanderer("grimble", "grimble", 0, 2)] : []),
   ];
   const exampleMovers = new Map();
   function stepMover(m, dt) {
@@ -831,7 +834,7 @@ export function startMall(root, opts) {
     // walkers
     const cur = floor === "up" ? up : floor === "garden" ? garden : scene, seen = new Set();
     const draw = (key, w, moving, vx, vz) => {
-      const R = SW && SW.IDS.indexOf(w.sprite) >= 0 ? SW : GH; // worm / spitworm draw through the station game's code
+      const R = SW && SW.IDS.indexOf(w.sprite) >= 0 ? SW : (GC && GC.IDS.indexOf(w.sprite) >= 0 ? GC : GH); // worms and conductor Grimble have their own renderers
       if (!R || !w.sprite) return; const s = spriteFor(key, cur); seen.add(key);
       s.obj.position.set(w.x, 0, w.z); s.e.st = moving ? "walk" : "idle"; s.e.anim += dt * 60;
       if (moving) { const d = vx * right.x + vz * right.z; if (Math.abs(d) > 0.001) s.face = d > 0 ? 1 : -1; }
@@ -880,8 +883,9 @@ export function startMall(root, opts) {
     state: () => ({ x: pos.x, z: pos.z, yaw, pitch: +pitch.toFixed(3), fov: +cam.fov.toFixed(1), autorun: autorun ? autorun.phase : null, fountain: sitF ? sitF.key : null, sitting: !!sitting, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null, trainMode: train.mode, trainV: +train.v.toFixed(2), dwell: +train.dwell.toFixed(2), stationOn, boarding: board ? board.phase : null, eject: !!eject, camY: +cam.position.y.toFixed(2), camPitch: +cam.rotation.x.toFixed(3) }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,
-    npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2) })), // local preview / screenshots only
-    debugSet: (o) => { if (o.x != null) pos.x = o.x; if (o.z != null) pos.z = o.z; if (o.yaw != null) yaw = o.yaw; if (o.pitch != null) pitch = o.pitch; if (o.floor) { floor = o.floor; onFloor(floor); } if (stationOn && (o.x != null || o.z != null)) { const h = train.stationH(pos.x, pos.z); if (h != null) feetY = h; } },
+    npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2), moving: !!n.moving, wait: +n.wait.toFixed(2) })), // local preview / screenshots only
+    debugNpc: (key, o) => { const n = npcs.find((q) => q.key === key); if (!n) return null; if (o) { if (o.x != null) n.x = o.x; if (o.z != null) n.z = o.z; if (o.wait != null) n.wait = o.wait; if (o.route) { n.route = o.route; n.i = o.i != null ? o.i : 1; } else if (o.i != null) n.i = o.i; } return { key: n.key, sprite: n.sprite, x: n.x, z: n.z, wait: n.wait, moving: !!n.moving }; }, // local preview / screenshots only
+    debugSet: (o) => { if (o.stationOn != null) stationOn = !!o.stationOn; if (o.x != null) pos.x = o.x; if (o.z != null) pos.z = o.z; if (o.yaw != null) yaw = o.yaw; if (o.pitch != null) pitch = o.pitch; if (o.y != null) feetY = o.y; if (o.floor) { floor = o.floor; onFloor(floor); } if (stationOn && (o.x != null || o.z != null) && o.y == null) { const h = train.stationH(pos.x, pos.z); if (h != null) feetY = h; } },
     destroy: () => { cancelAnimationFrame(raf); renderer.dispose(); },
   };
 }

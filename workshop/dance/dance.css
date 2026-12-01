@@ -1,0 +1,89 @@
+/* Dance game (Dec 1 2026): same colours, type and pill buttons as Gremlin Bowling (workshop/bowling/bowling.css). */
+:root {
+  --cream: #E8E4D8; --paper: #F1EDE2; --sage: #A6B89A; --forest: #54664A;
+  --moss: #3A4A33; --ink: #1A1A18; --clay: #B8775A; --muted: #5d5d55; --gold: #f3d98b;
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; min-height: 100dvh; height: 100dvh; background: var(--cream); color: var(--ink); font-family: var(--sans); line-height: 1.4;
+  padding-bottom: env(safe-area-inset-bottom); -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+.desks-bar { padding-top: env(safe-area-inset-top); }
+.desks-bar .db-sub { margin-left: auto; font-weight: 500; opacity: .9; }
+[hidden] { display: none !important; }
+.top { display: flex; align-items: center; justify-content: center; gap: .6rem; padding: .35rem .8rem; }
+.top h1 { margin: 0; font: 700 clamp(1.15rem, 4.6vw, 1.5rem)/1.1 var(--serif); color: var(--moss); }
+.sandbox { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--clay); border: 1.5px solid var(--clay); border-radius: 999px; padding: .1rem .5rem; background: var(--paper); }
+button, select { font: 600 .95rem/1 var(--sans); min-height: 44px; padding: 0 1rem; border: 2px solid var(--ink); border-radius: 999px; background: var(--paper); color: var(--ink); box-shadow: 2px 2px 0 var(--forest); cursor: pointer; touch-action: manipulation; }
+button:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--forest); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--clay); outline-offset: 2px; }
+.small { font-size: .85rem; color: var(--muted); }
+.screen { width: 100%; max-width: 46rem; margin: 0 auto; }
+.pick { flex: 1; overflow-y: auto; padding: 0 max(.8rem, env(safe-area-inset-right)) 1.2rem max(.8rem, env(safe-area-inset-left)); }
+.pick h2 { margin: .2rem 0 .1rem; font: 700 1.25rem var(--serif); color: var(--moss); text-align: center; }
+.sub { margin: 0 0 .7rem; text-align: center; color: var(--muted); font-size: .92rem; }
+.songs { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.songs .loading { text-align: center; color: var(--muted); }
+.song { background: var(--paper); border: 2px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--forest); padding: .6rem .8rem; }
+.song h3 { margin: 0; font: 700 1.15rem var(--serif); color: var(--moss); }
+.song .meta { margin: .1rem 0 .45rem; font-size: .85rem; color: var(--muted); }
+.song .diffs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.song .diffs button { min-height: 40px; font-size: .88rem; padding: 0 .85rem; }
+.song .diffs button b { display: inline-block; margin-left: .35rem; background: var(--moss); color: var(--paper); border-radius: 999px; padding: .12rem .42rem; font-size: .78rem; }
+.settings { margin: 1rem 0 .6rem; padding: .7rem .8rem; background: var(--paper); border: 2px solid var(--ink); border-radius: 14px; display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; }
+.settings label { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .92rem; }
+.settings label.off { flex-wrap: wrap; }
+.settings select { min-height: 40px; padding: 0 .6rem; border-radius: 10px; }
+.settings input[type=range] { width: 11rem; accent-color: var(--forest); }
+.settings output { font-variant-numeric: tabular-nums; min-width: 4.2rem; color: var(--moss); }
+.settings .small { margin: 0; flex-basis: 100%; }
+.how { margin-top: .4rem; background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; padding: .45rem .8rem; }
+.how summary { cursor: pointer; font-weight: 700; color: var(--moss); }
+.how ul { margin: .4rem 0 .2rem; padding-left: 1.1rem; font-size: .92rem; }
+
+.play { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 max(.4rem, env(safe-area-inset-right)) .4rem max(.4rem, env(safe-area-inset-left)); max-width: 40rem; }
+.play-main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.hud { display: flex; align-items: center; gap: .6rem; padding: .25rem .2rem; }
+.hud-song { flex: 1; min-width: 0; font: 700 1rem var(--serif); color: var(--moss); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-score { font-variant-numeric: tabular-nums; font-weight: 600; }
+.hud-score b { display: inline-block; min-width: 5.5ch; text-align: right; }
+.small-btn { min-height: 38px; padding: 0 .8rem; font-size: .85rem; }
+.stage { position: relative; flex: 1; min-height: 10rem; border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; background: #2b3327; touch-action: none; }
+#lanes { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* DDR-style dance pad for the hands (Bryan t1192u): up on top, down at the bottom, left and right on the sides, empty center.
+   Sized so pointer + middle (or two pointers) can step like feet. Gaps between pads are dead space, so one finger can't hit two. */
+.pads { display: none; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; gap: .65rem;
+  width: min(100%, 17.25rem); aspect-ratio: 1 / 1; margin: .4rem auto 0; flex: 0 0 auto; touch-action: none; -webkit-user-select: none; user-select: none; }
+.touch .pads { display: grid; }
+.pad { min-width: 0; min-height: 0; width: 100%; height: 100%; padding: .35rem; box-sizing: border-box;
+  border: 2px solid var(--ink); border-radius: 18px; background: var(--paper); color: var(--ink);
+  box-shadow: 2px 2px 0 var(--forest); display: flex; align-items: center; justify-content: center;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.pad svg { width: 72%; height: 72%; max-width: 4.4rem; display: block; pointer-events: none; }
+.pad svg path { fill: var(--clay); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+.pad[data-lane="1"] svg path, .pad[data-lane="2"] svg path { fill: var(--sage); }
+.pad.on { background: var(--gold); transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--forest); }
+.pad-center, .pad-spacer { min-width: 0; min-height: 0; pointer-events: none; }
+/* Shorter phones: shrink the pad a little so it stays under the arrows, never over them. */
+@media (max-height: 700px) and (orientation: portrait) { .touch .pads { width: min(100%, 36vh, 17.25rem); } }
+@media (max-height: 560px) and (orientation: landscape) {
+  .top { display: none; }
+  .touch .play { max-width: none; }
+  .touch .play-main { flex-direction: row; align-items: stretch; }
+  .touch .stage { min-height: 0; }
+  .touch .pads { width: min(calc(100dvh - 5.75rem), 34vw, 17.25rem); margin: auto .5rem auto .35rem; }
+}
+
+.over { position: fixed; inset: 0; background: rgba(26,26,24,.55); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 40; }
+.over .card { background: var(--paper); border: 2px solid var(--ink); border-radius: 16px; box-shadow: 5px 5px 0 var(--forest); padding: 1.1rem 1.3rem; max-width: 24rem; width: 100%; text-align: center; max-height: 100%; overflow-y: auto; }
+.over .kicker { margin: 0; color: var(--clay); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: .8rem; }
+.over h2 { margin: .3rem 0 .4rem; font: 700 1.5rem var(--serif); color: var(--moss); }
+.over .line { margin: 0 0 .8rem; color: var(--muted); }
+.over .row { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+.over .big { margin: 0 0 .5rem; font: 800 2.2rem var(--serif); color: var(--ink); font-variant-numeric: tabular-nums; }
+.tally { margin: 0 auto .6rem; border-collapse: collapse; min-width: 12rem; }
+.tally th { text-align: left; font-weight: 600; padding: .15rem 1rem .15rem 0; }
+.tally td { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.tap { width: 9rem; height: 9rem; border-radius: 50%; font: 700 1.4rem var(--serif); margin: .2rem auto .9rem; display: block; background: var(--sage); }
+.tap.on { background: var(--gold); }

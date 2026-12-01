@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dance game · Gremlin Desks Arcade</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Dance game: hit the arrows in time with original music. A sandbox test in the Gremlin Desks arcade.">
+<meta name="theme-color" content="#3A4A33">
+<link rel="icon" type="image/png" sizes="32x32" href="../../desks-preview-q7m4/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="../../desks-preview-q7m4/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../../desks-bar.css">
+<link rel="stylesheet" href="dance.css">
+</head>
+<body>
+<nav class="desks-bar" aria-label="Gremlin Desks"><a href="../../">&larr; Back to the Desks</a><a class="db-sub" href="../../sponsor-wing/">The mall</a></nav>
+<header class="top">
+  <h1>Dance game</h1>
+  <span class="sandbox" title="This game is still being tested">Sandbox test</span>
+</header>
+
+<main id="pick" class="screen pick" aria-labelledby="pick-h">
+  <h2 id="pick-h">Pick a song</h2>
+  <p class="sub">Hit each arrow as it reaches the top. All the music here is original, made for the Desks. Scores aren't saved.</p>
+  <ul class="songs" id="songs"><li class="loading">Loading the songs…</li></ul>
+  <section class="settings" aria-label="Settings">
+    <label>Arrow speed
+      <select id="speed"><option value="1">Slow</option><option value="1.5" selected>Normal</option><option value="2">Fast</option><option value="2.6">Very fast</option></select>
+    </label>
+    <label class="off">Timing offset <output id="off-v">0 ms</output>
+      <input type="range" id="off" min="-250" max="250" step="5" value="0" aria-describedby="off-help">
+    </label>
+    <button type="button" id="calib-go">Find my offset</button>
+    <p class="small" id="off-help">If the arrows feel early or late on your speakers or headphones, tap along to a beat and the game sets this for you. It's only kept on this device.</p>
+  </section>
+  <details class="how">
+    <summary>How to play</summary>
+    <ul>
+      <li><b>Keyboard:</b> the arrow keys (or D F J K) for left, down, up, right.</li>
+      <li><b>Phone or tablet:</b> the pads are laid out like a dance pad: up on top, down at the bottom, left and right on the sides, with an empty center. Use two fingers like two feet (pointer and middle, or one from each hand). Press two at once for a double arrow.</li>
+      <li><b>Timing:</b> Perfect, Great, Good, or Miss. Hits in a row build your combo.</li>
+      <li><b>Pause:</b> the Pause button, or Esc / P.</li>
+    </ul>
+  </details>
+</main>
+
+<main id="play" class="screen play" hidden>
+  <div class="hud">
+    <span class="hud-song" id="hud-song"></span>
+    <span class="hud-score">Score <b id="hud-score">0</b></span>
+    <button type="button" id="pause-btn" class="small-btn">Pause</button>
+  </div>
+  <div class="play-main">
+    <div class="stage" id="stage"><canvas id="lanes" aria-label="Arrow lanes"></canvas></div>
+    <div class="pads" id="pads" role="group" aria-label="Dance pad: up, down, left and right">
+      <div class="pad-spacer" aria-hidden="true"></div>
+      <div class="pad" data-lane="2" role="button" aria-label="Up"><svg viewBox="0 0 100 100"><path d="M50 10 L86 48 L66 48 L66 90 L34 90 L34 48 L14 48 Z"/></svg></div>
+      <div class="pad-spacer" aria-hidden="true"></div>
+      <div class="pad" data-lane="0" role="button" aria-label="Left"><svg viewBox="0 0 100 100"><path d="M10 50 L48 14 L48 34 L90 34 L90 66 L48 66 L48 86 Z"/></svg></div>
+      <div class="pad-center" aria-hidden="true"></div>
+      <div class="pad" data-lane="3" role="button" aria-label="Right"><svg viewBox="0 0 100 100"><path d="M90 50 L52 86 L52 66 L10 66 L10 34 L52 34 L52 14 Z"/></svg></div>
+      <div class="pad-spacer" aria-hidden="true"></div>
+      <div class="pad" data-lane="1" role="button" aria-label="Down"><svg viewBox="0 0 100 100"><path d="M50 90 L14 52 L34 52 L34 10 L66 10 L66 52 L86 52 Z"/></svg></div>
+      <div class="pad-spacer" aria-hidden="true"></div>
+    </div>
+  </div>
+</main>
+
+<div class="over" id="load" hidden><div class="card"><p class="kicker">One moment</p><h2 id="load-h">Getting the music ready…</h2><p class="line">The game builds each song right here on your device.</p></div></div>
+
+<div class="over" id="paused" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="paused-h">
+  <h2 id="paused-h">Paused</h2>
+  <div class="row"><button type="button" id="resume">Keep going</button><button type="button" id="quit">Back to the songs</button></div>
+</div></div>
+
+<div class="over" id="end" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="end-h">
+  <p class="kicker" id="end-k"></p>
+  <h2 id="end-h">Song done</h2>
+  <p class="big" id="end-score">0</p>
+  <table class="tally">
+    <tr><th>Perfect</th><td id="n-perfect">0</td></tr>
+    <tr><th>Great</th><td id="n-great">0</td></tr>
+    <tr><th>Good</th><td id="n-good">0</td></tr>
+    <tr><th>Miss</th><td id="n-miss">0</td></tr>
+    <tr><th>Best combo</th><td id="n-combo">0</td></tr>
+  </table>
+  <p class="line" id="end-timing"></p>
+  <p class="line small">Scores aren't saved yet.</p>
+  <div class="row"><button type="button" id="again">Play again</button><button type="button" id="other">Pick another song</button></div>
+</div></div>
+
+<div class="over" id="calib" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="calib-h">
+  <p class="kicker">Timing offset</p>
+  <h2 id="calib-h">Tap along</h2>
+  <p class="line" id="calib-msg">You'll hear 16 clicks. Tap the button (or press Space) on each click, starting from the fifth.</p>
+  <button type="button" class="tap" id="calib-tap">Tap</button>
+  <div class="row"><button type="button" id="calib-start">Start</button><button type="button" id="calib-x">Close</button></div>
+</div></div>
+
+<script src="dance-synth.js"></script>
+<script src="dance.js"></script>
+</body>
+</html>

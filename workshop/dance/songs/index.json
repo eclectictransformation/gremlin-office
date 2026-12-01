@@ -1,0 +1,115 @@
+{
+ "format": "gremlin-dance-index/1",
+ "songs": [
+  {
+   "id": "lantern-steps",
+   "title": "Lantern Steps",
+   "bpm": 92,
+   "style": "Gentle chiptune",
+   "seconds": 83.4783,
+   "difficulties": {
+    "easy": {
+     "level": 2,
+     "notes": 55
+    },
+    "medium": {
+     "level": 3,
+     "notes": 108
+    },
+    "hard": {
+     "level": 4,
+     "notes": 120
+    }
+   },
+   "dir": "lantern-steps/"
+  },
+  {
+   "id": "gremlin-two-step",
+   "title": "Gremlin Two-Step",
+   "bpm": 112,
+   "style": "Funky house",
+   "seconds": 85.7143,
+   "difficulties": {
+    "easy": {
+     "level": 2,
+     "notes": 71
+    },
+    "medium": {
+     "level": 4,
+     "notes": 143
+    },
+    "hard": {
+     "level": 5,
+     "notes": 184
+    }
+   },
+   "dir": "gremlin-two-step/"
+  },
+  {
+   "id": "mirage-drive",
+   "title": "Mirage Drive",
+   "bpm": 138,
+   "style": "Trance, build and drop",
+   "seconds": 97.3913,
+   "difficulties": {
+    "easy": {
+     "level": 2,
+     "notes": 105
+    },
+    "medium": {
+     "level": 4,
+     "notes": 203
+    },
+    "hard": {
+     "level": 6,
+     "notes": 273
+    }
+   },
+   "dir": "mirage-drive/"
+  },
+  {
+   "id": "moss-circuit",
+   "title": "Moss Circuit",
+   "bpm": 174,
+   "style": "Drum and bass",
+   "seconds": 77.2414,
+   "difficulties": {
+    "easy": {
+     "level": 2,
+     "notes": 78
+    },
+    "medium": {
+     "level": 5,
+     "notes": 148
+    },
+    "hard": {
+     "level": 7,
+     "notes": 187
+    }
+   },
+   "dir": "moss-circuit/"
+  },
+  {
+   "id": "redline-300",
+   "title": "Redline 300",
+   "bpm": 300,
+   "style": "Very fast hard trance",
+   "seconds": 76.8,
+   "difficulties": {
+    "easy": {
+     "level": 5,
+     "notes": 156
+    },
+    "medium": {
+     "level": 7,
+     "notes": 276
+    },
+    "hard": {
+     "level": 10,
+     "notes": 375
+    }
+   },
+   "dir": "redline-300/"
+  }
+ ]
+}

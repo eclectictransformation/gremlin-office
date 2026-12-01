@@ -4,8 +4,9 @@
 // v2 (Bryan t1118u/t1119u): much faster between shops; stops ~2 s in front of every shop that has a sponsor (a vendor)
 // and the level camera turns straight to that shop's promo panel. Panels sit on the wall above the banner the whole
 // time (only approved promos). Walk-up station stairs with invisible guardrails. No narration, no Grimble lines.
-// Grimble: his existing portrait (assets/gremlins/grimble.webp), cut out of its square background at runtime and
-// shown as a flat billboard. No new art of him.
+// Grimble: Moth's final conductor sprite (assets/world/props/grimble-conductor-sprite-sheet.png).
+// Front-idle-0/1 on a 96x112 cell, nearest-pixel scaling. Transparent PNG — no top-left-pixel
+// cutout and no 79% crop. grimble.webp is left untouched.
 import { THREE, PAL, canvasTex } from "./kit3d.js";
 import * as L from "./layout.js";
 
@@ -133,17 +134,21 @@ export function buildTrain(scene, K, geoms, opt = {}) {
     box(0, 0.98, 0.62, 0.7, 0.04, 0.04, dark, car); box(0, 0.98, -0.12, 0.7, 0.04, 0.04, dark, car); // lap bars
     const wg = new THREE.CylinderGeometry(0.1, 0.1, 0.08, 14); [[-0.36, 0.7], [0.36, 0.7], [-0.36, -0.7], [0.36, -0.7]].forEach(([x, z]) => { const w = new THREE.Mesh(wg, dark); w.rotation.z = Math.PI / 2; w.position.set(x, 0.07, z); car.add(w); });
   }
-  // Grimble at the front: his existing portrait, background cut out at runtime, as a flat billboard sprite
-  const grim = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); grim.scale.set(0.62, 0.62, 1); grim.position.set(0.27, 1.02, 0.36); grim.visible = false; car.add(grim);
-  { const img = new Image(); img.onload = () => {
-      const w = img.naturalWidth, h = img.naturalHeight, crop = Math.round(h * 0.79), c = document.createElement("canvas"); c.width = w; c.height = crop; const g = c.getContext("2d"); g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, w, crop), px = d.data, bg = [px[0], px[1], px[2]], seen = new Uint8Array(w * crop), st = [];
-      const near = (i) => Math.abs(px[i * 4] - bg[0]) + Math.abs(px[i * 4 + 1] - bg[1]) + Math.abs(px[i * 4 + 2] - bg[2]) < 60;
-      for (let x = 0; x < w; x++) { st.push(x, (crop - 1) * w + x); } for (let y = 0; y < crop; y++) { st.push(y * w, y * w + w - 1); }
-      while (st.length) { const i = st.pop(); if (seen[i] || !near(i)) continue; seen[i] = 1; px[i * 4 + 3] = 0; const x = i % w, y = (i / w) | 0;
-        if (x > 0) st.push(i - 1); if (x < w - 1) st.push(i + 1); if (y > 0) st.push(i - w); if (y < crop - 1) st.push(i + w); }
-      g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; grim.material.map = t; grim.material.needsUpdate = true; grim.scale.set(0.62 * w / crop, 0.62, 1); grim.visible = true; };
-    img.src = opt.grimbleSrc || "../assets/gremlins/grimble.webp"; }
+  // Conductor Grimble at the front: Moth's final 96x112 front-idle, animated 0/1. No cutout, no crop.
+  // Smaller than v1 so a rider still sees the track ahead (lower-left of the seat view, not half the frame).
+  const GCW = 96, GCH = 112, GOY = 108, GHGT = 0.72;
+  const grim = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  // Feet on the front seat, offset to the side so a rider can see past him down the track.
+  // Head sits near rider eye height so the face clears the seat back without filling the frame.
+  grim.center.set(0.5, (GCH - GOY) / GCH); grim.scale.set(GHGT * GCW / GCH, GHGT, 1); grim.position.set(0.34, 0.72, 0.38); grim.visible = false; car.add(grim);
+  { const c = document.createElement("canvas"); c.width = GCW; c.height = GCH; const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
+    const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
+    grim.material.map = t; grim.material.needsUpdate = true;
+    const paint = (e) => { const GC = window.GrimbleConductor; if (!GC || !GC.ready) return; g.clearRect(0, 0, GCW, GCH); GC.renderFront(g, e, GCW / 2, GOY); t.needsUpdate = true; grim.visible = true; };
+    let lastF = -1, grimRaf = 0;
+    const tickGrim = (now) => { const e = { st: "idle", anim: now * 0.06 }; const f = Math.floor((e.anim) / 24) % 2; if (f !== lastF) { lastF = f; paint(e); } grimRaf = requestAnimationFrame(tickGrim); };
+    const start = () => { if (window.GrimbleConductor && window.GrimbleConductor.ready) tickGrim(performance.now()); else { const sh = window.GrimbleConductor && window.GrimbleConductor.sheet; if (sh) sh.addEventListener("load", () => tickGrim(performance.now()), { once: true }); } };
+    start(); grim._tickStop = () => cancelAnimationFrame(grimRaf); }
 
   // ---------------- shops along the laps + promo panels above the shopfronts ----------------
   const PANEL_Y = 4.4, EYE_UP = 1.5; // panel centre (banner is at 2.47); a seated rider's eye 1.5 m above the track = 4.5 m, so the view at the panel stays level

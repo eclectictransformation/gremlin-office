@@ -103,7 +103,7 @@ export function fountains() { return [{ key: "hub", label: "Big fountain", x: 0,
 export const ARCADE_CABINETS = [
   { key: "pieces", label: "PIECES", src: "../workshop/pieces/", side: "L", u: 4.0, sprite: true },
   { key: "bowling", label: "Gremlin Bowling", src: "../workshop/bowling/", side: "L", u: 6.8 },
-  { key: "dance", label: "Dance game", src: null, side: "B", v: 0 },
+  { key: "dance", label: "Dance game", src: "../workshop/dance/", side: "B", v: 0 }, // Dec 1 (t1178u): the dance game, workshop/dance/
   { key: "soon-1", label: "Coming soon", src: null, side: "R", u: 4.0 },
   { key: "soon-2", label: "Coming soon", src: null, side: "R", u: 6.8 },
 ];
