@@ -64,10 +64,12 @@ export function roomOff(R) {
   const c = (u, v) => [m[0] + o[0] * u + s[0] * v, m[1] + o[1] * u + s[1] * v];
   return { mid: m, out: o, side: s, at: c, poly: [c(0, -R.w / 2), c(0, R.w / 2), c(R.d, R.w / 2), c(R.d, -R.w / 2)] };
 }
+// Bryan t1154u (LOCAL BUILD): a fourth door, into the art gallery (gallery/). The four doors are spread along the same wall.
 export const ENTRANCE = { angle: 180, doors: [
-  { key: "desks", label: "Back to the Desks", href: "../", offset: -3.2 },
-  { key: "world", label: "Gremlin World", href: "../world.html", offset: 0 },
-  { key: "office", label: "Employee office", href: null, offset: 3.2 },
+  { key: "desks", label: "Back to the Desks", href: "../", offset: -3.9 },
+  { key: "world", label: "Gremlin World", href: "../world.html", offset: -1.3 },
+  { key: "gallery", label: "Art gallery", href: "gallery/", offset: 1.3 },
+  { key: "office", label: "Employee office", href: null, offset: 3.9 },
 ] };
 // Arcade: another way into games that already exist (titles from the Explore tiles).
 export const ARCADE_LINKS = [

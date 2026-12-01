@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Art Gallery &middot; The Gremlin Desks</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../../access/page.css">
+<link rel="stylesheet" href="../../access/access.css">
+<link rel="stylesheet" href="../mall.css">
+<link rel="stylesheet" href="gallery.css">
+<script src="../../access/config.js"></script>
+<script src="../../access/access.js" data-root="../../" data-bar="off"></script>
+<script src="../../access/gallery-store.js"></script>
+</head>
+<body class="gallery-page">
+<!-- The mall art gallery. Anyone can walk it. Only pieces Bryan has shown (or that an artist he trusts posted) are on the walls. -->
+<div id="gal" aria-label="The art gallery"></div>
+
+<div class="hud" id="hud-tl">
+  <a class="da-btn ghost" href="../">&larr; Back to the mall</a>
+  <span class="chip" id="where" aria-live="polite">Ground floor</span>
+  <span class="ex-tag" id="ex-tag" hidden>Local preview</span>
+  <a class="da-btn ghost" id="studio-link" href="studio/" hidden>My gallery wall</a>
+</div>
+<div class="hud" id="hud-guide" hidden>
+  <span class="chip" id="guide-chip"><span id="guide-arrow" aria-hidden="true">&#x2191;</span> <span id="guide-txt"></span></span>
+  <button class="da-btn ghost" type="button" id="guide-stop">Stop showing</button>
+</div>
+<div class="hud" id="hud-bc"><div id="acts"></div></div>
+<div class="hud" id="hud-bl">
+  <button class="da-btn ghost" type="button" id="b-map">Map</button>
+  <button class="da-btn ghost" type="button" id="b-list">Places</button>
+</div>
+<div class="mjoy" id="joy" aria-hidden="true"><div class="mknob" id="knob"></div></div>
+<p class="gal-empty" id="empty" hidden>No art is up yet.</p>
+
+<section class="panel" id="p-map" hidden aria-label="Map">
+  <div class="row" style="justify-content:space-between;align-items:center"><h2>Map</h2><button class="da-btn ghost" type="button" data-close>Close</button></div>
+  <div class="row" style="gap:.4rem;margin:.3rem 0"><button class="da-btn" type="button" id="map-ground" aria-pressed="true">Ground floor</button><button class="da-btn ghost" type="button" id="map-loft" aria-pressed="false">Loft</button></div>
+  <canvas id="map-cv" width="560" height="560"></canvas>
+  <p class="small" id="map-note">Tap a wall to go there.</p>
+</section>
+<section class="panel" id="p-list" hidden aria-label="Places">
+  <div class="row" style="justify-content:space-between;align-items:center"><h2>Places</h2><button class="da-btn ghost" type="button" data-close>Close</button></div>
+  <div id="plist"></div>
+</section>
+
+<!-- Full-screen view of one piece. The picture is a background on a covered box: no right-click save, no drag save. -->
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="v-title">
+  <div class="v-stage" id="v-stage"><div class="v-fit" id="v-fit"><div class="v-art" id="v-art"></div><div class="v-glare" id="v-glare" hidden></div><div class="v-shield"></div></div></div>
+  <button class="da-btn ghost v-close" type="button" id="v-close">Close</button>
+  <aside class="v-card" id="v-card" aria-label="About this piece">
+    <button class="v-hide" type="button" id="v-hide" aria-expanded="true">Hide</button>
+    <div class="v-in">
+      <div class="v-who"><span class="v-av" id="v-av"></span><div><b id="v-artist"></b><div class="small" id="v-title"></div></div></div>
+      <p class="v-bio" id="v-bio"></p>
+      <div class="v-links" id="v-links"></div>
+      <button class="da-btn" type="button" id="v-more">Would you like to see more about the artist?</button>
+    </div>
+  </aside>
+</div>
+<!-- More about the artist -->
+<aside class="panel a-panel" id="p-artist" hidden aria-label="About the artist">
+  <div class="row" style="justify-content:space-between;align-items:center"><h2 id="a-name"></h2><button class="da-btn ghost" type="button" id="a-close">Close</button></div>
+  <div class="v-who"><span class="v-av big" id="a-av"></span><p class="small" id="a-count"></p></div>
+  <p id="a-bio" class="a-bio"></p>
+  <div class="v-links" id="a-links"></div>
+  <p><button class="da-btn" type="button" id="a-show">Show me their pieces</button></p>
+</aside>
+
+<div id="nogl" hidden></div>
+<script type="module" src="gallery-page.js"></script>
+</body>
+</html>

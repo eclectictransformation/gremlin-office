@@ -44,7 +44,7 @@ export function startMall(root, opts) {
     wallSeg(a[0], a[1], b[0], b[1], gaps);
   }
   for (let x = -4; x <= 4; x += 4) for (let z = -4; z <= 4; z += 4) lightPanel(x, z, 1.4, 0.7, 0, ceilY(x, z));
-  // entrance face: three doors (Back to the Desks, Gremlin World, Employee office)
+  // entrance face: four doors (Back to the Desks, Gremlin World, Art gallery, Employee office)
   {
     const f = L.hubFace(L.ENTRANCE.angle), m = lerp(f[0], f[1], 0.5), al = [(f[1][0] - f[0][0]) / segLen(...f), (f[1][1] - f[0][1]) / segLen(...f)], inward = [-m[0] / Math.hypot(...m), -m[1] / Math.hypot(...m)];
     L.ENTRANCE.doors.forEach((d) => {
@@ -54,7 +54,7 @@ export function startMall(root, opts) {
       door(p[0] + inward[0] * 0.07, p[1] + inward[1] * 0.07, ryFace(...inward), locked, d.label, sub);
       const at = [p[0] + inward[0] * 1.6, p[1] + inward[1] * 1.6];
       places.push({ key: "door-" + d.key, label: d.label + (d.key === "office" ? (officeOpen ? "" : " (closed)") : ""), group: "Ways out", x: at[0], z: at[1], yaw: yawTo(-inward[0], -inward[1]) });
-      actions.push({ x: at[0], z: at[1], r: 1.8, floor: "mall", label: d.key === "office" ? (officeOpen ? "Go into the employee office" : "The door to the employee office is closed") : d.key === "world" ? "Enter Gremlin World" : "Back to the Desks",
+      actions.push({ x: at[0], z: at[1], r: 1.8, floor: "mall", label: d.key === "office" ? (officeOpen ? "Go into the employee office" : "The door to the employee office is closed") : d.key === "world" ? "Enter Gremlin World" : d.key === "gallery" ? "Go into the art gallery" : "Back to the Desks",
         run: () => { if (d.key === "office") { if (officeOpen && opts.officeHref) location.href = opts.officeHref; } else location.href = d.href; }, disabled: locked });
     });
   }

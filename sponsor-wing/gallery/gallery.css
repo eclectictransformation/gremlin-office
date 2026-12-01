@@ -1,0 +1,39 @@
+/* Art gallery page. LOCAL BUILD. Reuses mall.css (HUD, panels, joystick); this adds the viewer, side card and artist panel. */
+.gallery-page{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.gallery-page input,.gallery-page textarea{-webkit-user-select:text;user-select:text}
+#gal{position:fixed;inset:0}
+#gal canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud-guide{position:fixed;left:50%;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top));display:flex;gap:.4rem;align-items:center;z-index:30}
+#hud-guide[hidden]{display:none}
+#guide-arrow{display:inline-block;font-weight:700;transition:transform .2s}
+.gal-empty{position:fixed;left:50%;top:38%;transform:translateX(-50%);background:#F1EDE2;border:2px solid #1A1A18;border-radius:12px;padding:.5rem .9rem;box-shadow:3px 3px 0 #54664A;z-index:20;pointer-events:none}
+.gal-empty[hidden]{display:none}
+#viewer{position:fixed;inset:0;z-index:60;background:rgba(18,18,16,.94);display:flex;align-items:center;justify-content:center}
+#viewer[hidden]{display:none}
+.v-stage{position:absolute;inset:3vh calc(min(22rem,34vw) + 3vw) 3vh 3vw;animation:v-in .35s ease-out}
+@keyframes v-in{from{transform:scale(.82);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.v-stage{animation:none}}
+.v-stage{display:flex;align-items:center;justify-content:center}
+.v-fit{position:relative;max-width:100%;max-height:100%;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.v-art,.v-glare,.v-shield{position:absolute;inset:0}
+.v-art{background:center/100% 100% no-repeat}
+.v-glare{background:linear-gradient(115deg,rgba(255,255,255,0) 38%,rgba(255,255,255,.22) 46%,rgba(255,255,255,.04) 52%,rgba(255,255,255,.12) 57%,rgba(255,255,255,0) 64%);mix-blend-mode:screen;pointer-events:none}
+.v-shield{background:transparent}
+.v-close{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;z-index:3}
+.v-card{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:min(20rem,32vw);max-height:84vh;overflow:auto;background:rgba(241,237,226,.9);border:2px solid #1A1A18;border-radius:14px;box-shadow:3px 3px 0 #54664A;padding:.7rem .85rem;z-index:2;-webkit-user-select:text;user-select:text}
+.v-card.min{width:auto;padding:.3rem}
+.v-card.min .v-in{display:none}
+.v-hide{float:right;background:none;border:0;font:600 .85rem system-ui;color:#3A4A33;cursor:pointer;padding:.1rem .2rem}
+.v-who{display:flex;gap:.6rem;align-items:center;margin:.1rem 0 .4rem}
+.v-av{flex:none;width:52px;height:52px;border-radius:50%;border:2px solid #1A1A18;background:#A6B89A center/cover no-repeat;display:flex;align-items:center;justify-content:center;font:700 1.3rem Georgia,serif;color:#1A1A18}
+.v-av.big{width:76px;height:76px;font-size:1.8rem}
+.v-bio{margin:.2rem 0 .5rem;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+.a-bio{white-space:pre-wrap}
+.v-links a{display:block;margin:.25rem 0;word-break:break-all}
+#v-more{width:100%;margin-top:.5rem;white-space:normal}
+.a-panel{z-index:61;right:12px;left:auto;max-width:min(22rem,calc(100vw - 24px))}
+@media (max-width:700px){
+  .v-stage{inset:8vh 3vw 34vh 3vw}
+  .v-card{top:auto;bottom:12px;right:12px;left:12px;transform:none;width:auto;max-height:30vh}
+  .v-card.min{left:auto}
+}

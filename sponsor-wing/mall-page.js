@@ -179,7 +179,7 @@ function drawMap() {
   g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
   [[L.ARCADE, "Arcade"], [L.ESCALATOR, "Escalator"]].forEach(([R, t]) => { const r = L.roomOff(R), [x, y] = P(r.at(R.d / 2, 0)); g.fillText(t, x, y); });
   { const r = L.roomOff(L.ESCALATOR), [x, y] = P(r.at(-1.2, L.GARDEN_DOORS.offset)); g.fillText("Garden", x, y); }
-  { const [x, y] = P([0, 8.2]); g.fillText("Doors: Desks / Gremlin World / Employee office", x, y + 22); }
+  { const [x, y] = P([0, 8.2]); g.fillText("Doors: Desks / Gremlin World / Art gallery / Employee office", x, y + 22); }
   if (mall && mall.floor === "mall") { const st = mall.state(), [x, y] = P([st.x, st.z]); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.stroke();
     g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(st.yaw) * 22, y - Math.cos(st.yaw) * 22); g.lineWidth = 4; g.stroke(); g.fillStyle = "#1A1A18"; g.fillText("You", x, y - 18); }
 }

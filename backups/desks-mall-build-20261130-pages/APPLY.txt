@@ -1,0 +1,5 @@
+Overlay for desks (pages files only). Base: origin/main fa276b0. Every touched existing file matched live before edits.
+1) Fresh clone, confirm origin/main == fa276b0 (stop if it moved).  2) Copy these files over the repo root (not SHA256SUMS.txt/APPLY.txt).
+3) One commit, fast-forward push to main only. Never touch CNAME/DNS/Pages settings.  4) Verify with curl -sk sha256 of each file vs SHA256SUMS.txt.
+SQL (desks_roles_gallery) is APPLIED and edge function admin-create-account is DEPLOYED on eclectic-desks (Nov 30 2026, Bryan yes 8:03 PM ET).
+GALLERY_LIVE = true in access/gallery-store.js. MALL_LIVE and LIVE_PRESENCE are not in this overlay and stay false.

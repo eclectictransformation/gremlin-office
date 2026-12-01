@@ -436,3 +436,17 @@ body.in-office{touch-action:none;overscroll-behavior:none;-webkit-text-size-adju
 @media (max-width:480px){
   .o3-stare-num{font-size:3.4rem}
 }
+/* Add person role tiles + Mall & roles (Bryan t1154u, LOCAL BUILD) */
+.role-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:.5rem;margin:.4rem 0 .6rem}
+.role-tile{display:flex;flex-direction:column;align-items:flex-start;gap:.15rem;text-align:left;padding:.6rem .7rem;border-radius:12px;border:2px solid #3A4A33;background:#fff;color:#1A1A18;cursor:pointer;min-height:4.4rem}
+.role-tile b{font-size:1.02rem}.role-tile span{font-size:.8rem;opacity:.8;font-weight:400}
+.role-tile.on{background:#3A4A33;color:#fff;box-shadow:inset 0 0 0 3px #f3d98b}
+.role-tile.on b::before{content:"\2713  "}
+.role-tile:focus-visible{outline:3px solid #B8775A;outline-offset:2px}
+.role-tile[disabled]{opacity:.5;cursor:not-allowed}
+.role-person{border-top:1px dashed #b9b2a3;padding:.6rem 0}
+.spot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr));gap:.4rem .8rem}
+.spot-grid .spot{display:flex;flex-direction:column;font-size:.9rem}
+.pin-row{display:flex;gap:.7rem;align-items:flex-start;border-top:1px dashed #b9b2a3;padding:.5rem 0}
+.pin-row .thumb{flex:none;width:84px;height:64px;border:2px solid #1A1A18;border-radius:6px;background:#ddd6c6 center/cover no-repeat}
+details.card>summary{cursor:pointer;padding:.2rem 0}

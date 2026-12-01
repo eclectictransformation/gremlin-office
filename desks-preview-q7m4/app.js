@@ -340,8 +340,10 @@ screens.admin = async (tab = "people") => {
     sb.from("profiles").select("*").order("display_name"), sb.from("bots").select("*").order("id"),
     sb.from("bot_access").select("*"), sb.from("pending_people").select("*").order("login_id")]);
   const has = (u, b) => access.some((a) => a.user_id === u && a.bot_id === b);
-  const tabs = `<div class="tabs">${["people", "add", "bots", "tickets", "notices", "gallery", "audit"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ people: "People", add: "Add person", bots: "Bots", tickets: "All tickets", notices: "Notices", gallery: "Gallery art", audit: "Audit log" }[t]}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${["people", "add", "mall", "bots", "tickets", "notices", "gallery", "audit"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ people: "People", add: "Add person", mall: "Mall & roles", bots: "Bots", tickets: "All tickets", notices: "Notices", gallery: "Gallery art", audit: "Audit log" }[t]}</button>`).join("")}</div>`;
   let html = "";
+  // Role tiles + Mall & roles (Bryan t1154u, LOCAL BUILD): see admin-roles.js. Live needs the new SQL + admin-create-account (not applied).
+  const R = window.DesksAdminRoles, rctx = { api: R.liveApi(sb, fn), esc, toast, rerender: (t) => screens.admin(t) };
   if (tab === "people") {
     html = `<div class="card"><h2>People</h2><table><tr><th>Person</th><th>Bots they can ticket</th><th>Cap</th><th>Gets answers without my approval</th><th>Active</th><th></th></tr>
     ${people.map((p) => `<tr data-u="${p.id}"><td><b>${esc(p.display_name)}</b>${p.is_admin ? " (admin)" : ""}<br><span class="muted">${esc(p.login_id)}</span></td>
@@ -354,8 +356,10 @@ screens.admin = async (tab = "people") => {
        <button class="ghost" type="button" data-pwgen>Make one for me</button><button type="button" data-pwgo>Set password</button></div><p class="muted" data-pwmsg aria-live="polite">The setup-link way (Add person) still works too.</p></td></tr>`}`).join("")}</table></div>
     <div class="card"><h2>Pending setup</h2><p class="muted">Named, but no personal email yet, so no account exists. Click "Finish setup" to add them.</p>
     ${pending.length ? `<table>${pending.map((p) => `<tr><td><b>${esc(p.display_name)}</b><br><span class="muted">${esc(p.login_id)}</span></td><td>${p.bot_ids.map((id) => esc(bots.find((b) => b.id === id)?.name)).join(", ") || "<span class='muted'>no bots yet</span>"}</td><td><button data-finish="${esc(p.login_id)}">Finish setup</button></td></tr>`).join("")}</table>` : `<p class="muted">Nobody pending.</p>`}</div>`;
+  } else if (tab === "mall") {
+    html = await R.mallHtml(rctx);
   } else if (tab === "add") {
-    html = `<div class="card"><h2>Add person</h2><form id="addf">
+    html = (await R.addHtml(rctx)) + `<details class="card"><summary><b>Office only: send a one-time setup link instead (the old way)</b></summary><form id="addf">
      <label>Name</label><input id="a_name" required maxlength="60">
      <label>Login ID</label><input id="a_lid" required placeholder="name${esc(C.LOGIN_DOMAIN)}">
      <label>Their personal email (for setting and resetting their password)</label><input id="a_pe" type="email" required>
@@ -363,7 +367,7 @@ screens.admin = async (tab = "people") => {
      <div class="row mini"><label>Ticket cap</label><input id="a_cap" type="number" min="0" max="100" value="3"> per <select id="a_per"><option>day</option><option>week</option></select></div>
      <label class="chips"><label><input type="checkbox" id="a_pre">Gets answers without my approval</label></label>
      <label>How should they get their setup link?</label><select id="a_mode"><option value="link">Show me a one-time link (no email sent)</option><option value="email">Email the invite to their personal email</option></select>
-     <p id="a_msg"></p><button>Add person</button></form></div>`;
+     <p id="a_msg"></p><button>Add person</button></form></details>`;
   } else if (tab === "bots") {
     html = `<div class="card"><h2>Bots</h2><table><tr><th>Bot</th><th>Role</th><th>Active</th></tr>${bots.map((b) => `<tr data-b="${b.id}"><td><input value="${esc(b.emoji)}" data-bf="emoji" style="width:3em"> <input value="${esc(b.name)}" data-bf="name" style="width:10em"></td><td><input value="${esc(b.role)}" data-bf="role"></td><td><input type="checkbox" data-bf="active" ${b.active ? "checked" : ""} style="width:auto"></td></tr>`).join("")}</table>
     <h3>Add a bot</h3><div class="row"><input id="nb_name" placeholder="Name" style="width:10em"><input id="nb_role" placeholder="Role" style="width:12em"><button id="nb">Add</button></div></div>`;
@@ -396,6 +400,8 @@ screens.admin = async (tab = "people") => {
   }
   app.innerHTML = `<h1>Admin</h1>${tabs}${html}`;
   app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => screens.admin(b.dataset.tab)));
+  if (tab === "add") R.wireAdd(app, rctx);
+  if (tab === "mall") R.wireMall(app, rctx);
   app.querySelectorAll("tr[data-u]").forEach((tr) => {
     const u = tr.dataset.u;
     tr.querySelectorAll("[data-bot]").forEach((cb) => (cb.onchange = async () => {
@@ -433,7 +439,7 @@ screens.admin = async (tab = "people") => {
   app.querySelectorAll("[data-finish]").forEach((b) => (b.onclick = () => {
     const p = pending.find((x) => x.login_id === b.dataset.finish);
     screens.admin("add").then(() => {
-      $("#a_name").value = p.display_name; $("#a_lid").value = p.login_id; $("#a_cap").value = p.ticket_cap; $("#a_per").value = p.cap_period; $("#a_pre").checked = p.pre_approved;
+      $("#addf").closest("details").open = true; $("#a_name").value = p.display_name; $("#a_lid").value = p.login_id; $("#a_cap").value = p.ticket_cap; $("#a_per").value = p.cap_period; $("#a_pre").checked = p.pre_approved;
       app.querySelectorAll("[name=a_bot]").forEach((c) => (c.checked = p.bot_ids.includes(+c.value))); $("#a_pe").focus();
     });
   }));
@@ -491,11 +497,24 @@ screens.admin = async (tab = "people") => {
   }));
 };
 
+// Local preview only (localhost ?demo=1&screen=admin): Add person tiles + Mall & roles on a mock in this browser. Never on live.
+screens.adminDemo = async (tab) => {
+  if (!DEMO) return;
+  tab = tab || (location.search.match(/[?&]tab=(add|mall)/) || [])[1] || "add";
+  me = { id: "b", display_name: "Bryan Nolan", is_admin: true, active: true };
+  const R = window.DesksAdminRoles, rctx = { api: R.demoApi(), esc, toast, rerender: (t) => screens.adminDemo(t) };
+  const tabs = `<div class="tabs">${["add", "mall"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ add: "Add person", mall: "Mall & roles" }[t]}</button>`).join("")}</div>`;
+  app.innerHTML = `<h1>Admin <span class="muted" style="font-size:.9rem">(local preview)</span></h1>${tabs}${tab === "add" ? await R.addHtml(rctx) : await R.mallHtml(rctx)}`;
+  app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => screens.adminDemo(b.dataset.tab)));
+  tab === "add" ? R.wireAdd(app, rctx) : R.wireMall(app, rctx);
+};
+
 // ---------- router ----------
 async function route() {
   const hm = location.hash.match(/^#\/([a-z]+)(?:\/(\d+))?/) || [], h = hm[1] || "desk", arg = hm[2];
   if (office3d && h !== "office") { office3d.destroy(); office3d = null; document.body.classList.remove("in-office"); }
   if (threadCh && h !== "thread") { sb.removeChannel(threadCh); threadCh = null; }
+  if (DEMO && /[?&]screen=admin/.test(location.search)) { $("#nav").hidden = true; return screens.adminDemo(); }
   if (DEMO) { $("#nav").hidden = true; return screens.office(); }
   const { data: { session } } = await sb.auth.getSession();
   if (session && !me) await loadMe();
