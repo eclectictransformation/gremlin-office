@@ -2,6 +2,7 @@
 import { THREE, PAL, H, R, EYE, FLOOR, canvasTex, plate, makeKit } from "./kit3d.js";
 import * as L from "./layout.js";
 import { buildTrain } from "./train3d.js";
+import { buildWings } from "./mall-wings3d.js"; // Dec 1 2026 NEM build: wellness wing, Multiplex, restrooms, car, NEM logo
 
 export function webglOK() { try { const c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"))); } catch { return false; } }
 const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
@@ -9,7 +10,8 @@ const ryFace = (nx, nz) => Math.atan2(nx, nz); // turns a group so its +z points
 
 export function startMall(root, opts) {
   const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {}, onSit = () => {}, onFall = () => {}, onTrain = () => {}, onTrainShop = () => {},
-    onLand = () => {}, onBoost = () => {}, onFountain = () => {}, onArcade = () => {}, onPortal = (href) => { location.href = href; } } = opts;
+    onLand = () => {}, onBoost = () => {}, onFountain = () => {}, onArcade = () => {}, onPortal = (href) => { location.href = href; },
+    onLead = () => {}, onTheater = () => {}, onSign = () => {}, onCar = () => {} } = opts; // Dec 1 2026: leave a message, Multiplex, restroom signs, the car
   root.innerHTML = ""; root.classList.add("mall3d");
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!opts.demo });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -126,7 +128,7 @@ export function startMall(root, opts) {
     wallSeg(c.hubL[0], c.hubL[1], c.entL[0], c.entL[1]); wallSeg(c.hubR[0], c.hubR[1], c.entR[0], c.entR[1]);
     // (the Contractors / Retail / Food name plates over the ways in are gone: Bryan, Nov 30 2026)
     for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; const lx = g.center[0] + Math.cos(a) * 8.5, lz = g.center[1] + Math.sin(a) * 8.5; lightPanel(lx, lz, 1.4, 0.7, -a, ceilY(lx, lz)); }
-    if (g.wing) { // the Steampunk Wing, coming soon (Bryan t1165u): a wide opening straight across from the way in, its gate down
+    if (g.wing && g.wing.kind === "steampunk") { // the Steampunk Wing, coming soon (Bryan t1165u): a wide opening straight across from the way in, its gate down
       const s = g.wing, La = segLen(s.a, s.b), ow = Math.min(6.4, La - 0.8);
       wallSeg(s.a[0], s.a[1], s.b[0], s.b[1], [{ c: La / 2, w: ow, top: 4.4 }]); wallSeg(s.a[0], s.a[1], s.oa[0], s.oa[1]); wallSeg(s.oa[0], s.oa[1], s.ob[0], s.ob[1]);
       floorPoly([s.a, s.b, s.ob, s.oa], FLOOR.room);
@@ -160,6 +162,8 @@ export function startMall(root, opts) {
       const lab = (window.DesksMall && window.DesksMall.spotLabel) ? window.DesksMall.spotLabel(s) : "Spot " + s.num;
       places.push({ key: s.id, label: lab, group: C.label, x: s.front[0], z: s.front[1], yaw: yawTo(-s.inward[0], -s.inward[1]), spot: s });
       actions.push({ x: s.mid[0], z: s.mid[1], r: 3, floor: "mall", label: lab, info: true, spotId: s.id });
+      // Dec 1 2026 (Bryan t1190u / t1211u): "Leave a message" on every shop. Empty spots: the message goes to Bryan.
+      actions.push({ x: s.mid[0], z: s.mid[1], r: 3, floor: "mall", label: "Leave a message", lead: true, run: () => onLead({ spot: s.id, label: lab }) });
     });
     places.push({ key: "circle-" + C.key, label: C.label + " (middle)", group: C.label, x: g.center[0], z: g.center[1], yaw: yawTo(g.out[0], g.out[1]) });
   });
@@ -204,7 +208,8 @@ export function startMall(root, opts) {
   const roomSolids = [];
   L.BIG_ROOMS.forEach((R0) => {
     const r = L.roomOff(R0), p = r.poly, n = [-r.out[0], -r.out[1]];
-    floorPoly(p, R0.key === "theater" ? "#4a3b30" : FLOOR.room); wallSeg(p[0][0], p[0][1], p[3][0], p[3][1]); wallSeg(p[1][0], p[1][1], p[2][0], p[2][1]); wallSeg(p[3][0], p[3][1], p[2][0], p[2][1]);
+    floorPoly(p, R0.key === "theater" ? "#4a3b30" : FLOOR.room); wallSeg(p[0][0], p[0][1], p[3][0], p[3][1]); wallSeg(p[1][0], p[1][1], p[2][0], p[2][1]);
+    if (R0.key !== "theater") wallSeg(p[3][0], p[3][1], p[2][0], p[2][1]); // Dec 1: the Multiplex lobby opens into its concourse (mall-wings3d.js)
     grandFrame(r.mid, n, R0.opening, R0.top, R0.label, false);
     for (let u = 2.5; u < R0.d; u += 3.5) lightPanel(...r.at(u, 0), 1.4, 0.7, -Math.atan2(r.out[1], r.out[0]));
     const back = new THREE.Group(); const bp = r.at(R0.d - 0.08, 0); back.position.set(bp[0], 0, bp[1]); back.rotation.y = ryFace(n[0], n[1]); scene.add(back);
@@ -221,8 +226,9 @@ export function startMall(root, opts) {
           : { x: fr[0], z: fr[1], r: 1.3, floor: "mall", label: cb.label === "Coming soon" ? "Coming soon" : cb.label + ": coming soon", info: true });
         if (cb.src) places.push({ key: "arcade-" + cb.key, label: cb.label + " (Arcade)", group: "Mall", x: fr[0] + face[0] * 0.4, z: fr[1] + face[1] * 0.4, yaw: yawTo(-face[0], -face[1]) });
       });
+    } else if (R0.key === "theater") { /* Dec 1 2026: the Multiplex (lobby board, Screen 1-3, restrooms) is built in mall-wings3d.js */
     } else {
-      if (R0.key === "theater") { // a blank screen and rows of seats (the bench style), nothing playing
+      if (R0.key === "theater") { // (before Dec 1: a blank screen and rows of seats. Not used any more.)
         box(0, 3.1, 0.05, 7.2, 3.6, 0.1, K.mat(PAL.ink), back); box(0, 3.1, 0.11, 6.8, 3.3, 0.02, K.mat("#0b0d0b", { roughness: 0.3 }), back);
         [4.5, 6.2, 7.9].forEach((u) => [-2.4, 2.4].forEach((v) => { const a = r.at(u, v), seat = box(a[0], 0.45, a[1], 3.4, 0.07, 0.45, K.mat(PAL.clay)); seat.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2;
           const bk = r.at(u - 0.2, v), b2 = box(bk[0], 0.8, bk[1], 3.4, 0.4, 0.05, K.mat(PAL.clay)); b2.rotation.y = seat.rotation.y; roomSolids.push({ R: R0, u, v, hu: 0.35, hv: 1.75 }); }));
@@ -309,7 +315,7 @@ export function startMall(root, opts) {
     const pg = new THREE.Group(); pg.position.set(f.x, cy - (f.big ? 0.9 : 0.6), f.z); pg.visible = false; scene.add(pg);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.3, 0.08, ph + 0.3), gold); pg.add(frame);
     const pic = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false })); pic.rotation.x = Math.PI / 2; pic.position.y = -0.045; pg.add(pic);
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => box(f.x + a * pw / 2.4, (cy + pg.position.y) / 2 + 0.1, f.z + b * ph / 2.4, 0.03, cy - pg.position.y, 0.03, K.mat(PAL.ink)));
+    if (!f.big) [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => box(f.x + a * pw / 2.4, (cy + pg.position.y) / 2 + 0.1, f.z + b * ph / 2.4, 0.03, cy - pg.position.y, 0.03, K.mat(PAL.ink)));
     f.panel = { g: pg, pic, y: pg.position.y, w: pw, h: ph };
     actions.push({ x: f.x, z: f.z, r: f.r + 2.8, floor: "mall", label: "Sit at the fountain", sit: true, run: () => sitFountain(f) });
     places.push({ key: "fountain-" + f.key, label: f.label, group: f.big ? "Mall" : L.CIRCLES.find((c) => c.key === f.key).label, x: f.x, z: f.z + f.r + (f.big ? 2.2 : 1.8), yaw: 0, fountain: f.key });
@@ -332,7 +338,7 @@ export function startMall(root, opts) {
   }
   function showCeiling() {
     const n = ceil.list.length;
-    FOUNT.forEach((f, fi) => { const P = f.panel; if (!n) { P.g.visible = false; return; }
+    FOUNT.forEach((f, fi) => { const P = f.panel; if (!n || f.big) { P.g.visible = false; return; } // Dec 1 (Bryan 3:50 PM): the hub dome shows the NEM logo, so no investor panel under it
       const k = (ceil.i + fi) % n, T = ceil.tex[k]; if (!T) { P.g.visible = false; return; }
       P.pic.material.map = T.tx; P.pic.material.needsUpdate = true; P.g.visible = true;
       const a = T.a, w = a >= 16 / 9 ? P.w : P.h * a, h = a >= 16 / 9 ? P.w / a : P.h; P.pic.scale.set(w / P.w, h / P.h, 1); });
@@ -350,6 +356,8 @@ export function startMall(root, opts) {
 
   // ================= the Grimble tour train (Bryan t1103u-t1109u): station by the escalator, see train3d.js =================
   const train = buildTrain(scene, K, geoms, { R });
+  // ================= Dec 1 2026 NEM build: Massage & Wellness wing, Multiplex, restrooms, car, NEM logo (mall-wings3d.js) =================
+  const wings = buildWings({ scene, K, ceilY, actions, places, R, yawTo, ryFace, onLead: (o) => onLead(o), onTheater: (o) => theaterSit(o.screen), onSign: (sg) => onSign(sg) });
   // v2: "Ride the train" from the bottom (you walk up and sit) or from the top, on the deck
   actions.push({ x: train.FOOT.x, z: train.FOOT.z, r: 2.2, floor: "mall", label: "Ride the train", when: () => !stationOn, run: () => boardTrain() });
   actions.push({ x: train.DECK_SPOT.x, z: train.DECK_SPOT.z, r: 2.6, floor: "mall", label: "Ride the train", when: () => stationOn && feetY > train.deckY - 0.05, run: () => boardTrain() });
@@ -547,8 +555,10 @@ export function startMall(root, opts) {
   // Never on the mall floor or the escalators. The page shows / hides the button; this is the hard rule.
   // t1165u: no cutoff any more. Run works anywhere upstairs (and in the garden). At 1,000 m "Would you like help?" flashes:
   // yes = a very fast run from 1,000 to 1,200 m, then a normal run out to the last barrier (touch the stick to take over).
-  const RUN_X = 2; let running = false, autorun = null;
-  const runOK = () => !ride && !fall && !lying && !trainOn && !board && !eject && !stationOn && !autorun && (floor === "up" || floor === "garden");
+  // Dec 1 2026 (Bryan t1188u / t1211u): running in the mall too, and faster (2.6x walk). Shift held = run on a keyboard;
+  // the Run button (phones and desktop) is a toggle. Still never on the escalator rides, the train or the station.
+  const RUN_X = 2.6; let running = false, autorun = null;
+  const runOK = () => !ride && !fall && !lying && !trainOn && !board && !eject && !stationOn && !autorun && !sitting && !sitF && !carOn && (floor === "up" || floor === "garden" || floor === "mall");
   let trainOn = false, trainShopKey = null, stationOn = false, board = null, eject = null, disembarkWanted = false;
   const jumpOK = () => !paused && !ride && !lying && !sitting && !sitF && !fall && !trainOn && !board && !eject && !stationOn && !autorun;
   function jump() { if (jy > 0 || jv > 0 || !jumpOK()) return false; jv = JUMP_V; return true; }
@@ -564,14 +574,60 @@ export function startMall(root, opts) {
     return true;
   }
   const keys = new Set(), padMove = { f: 0, s: 0, t: 0 }, vel = { f: 0, s: 0 };
+  // ---- Dec 1 2026: the car (Bryan t1188u). Hop in at the stand by the entrance. Faster than running; it drives through
+  // people (nobody is ever hurt or pushed), not through walls. Get out anywhere; it waits where you left it.
+  // "Cruise the loop" drives itself around the hub and through each court; touch the controls to take over. ----
+  const CAR = { x: L.CAR_STAND.x, z: L.CAR_STAND.z, yaw: L.CAR_STAND.yaw, v: 0, VMAX: 8.5, cruise: null }; let carOn = false;
+  wings.car.position.set(CAR.x, 0, CAR.z); wings.car.rotation.y = CAR.yaw;
+  const carSolid = (x, z) => { if (carOn || floor !== "mall") return false; const dx = x - CAR.x, dz = z - CAR.z, c = Math.cos(CAR.yaw), s = Math.sin(CAR.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c; return Math.abs(lx) < 0.62 + R && Math.abs(lz) < 1.15 + R; };
+  const carOK = (x, z) => { const fx = -Math.sin(CAR.yaw), fz = -Math.cos(CAR.yaw); return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z) && !train.solid(x, z) && !fountainSolid(x, z) && !roomSolid(x, z) && !wings.solid(x, z)
+    && W.walkable([x + fx * 0.9, z + fz * 0.9], shut) && W.walkable([x - fx * 0.9, z - fz * 0.9], shut) && !train.solid(x + fx * 0.9, z + fz * 0.9) && !fountainSolid(x + fx * 0.9, z + fz * 0.9); };
+  function carIn() { if (carOn || floor !== "mall" || ride || fall || trainOn || board || eject || stationOn) return false; standUp(); carOn = true; running = false; CAR.v = 0; CAR.cruise = null; yaw = CAR.yaw; pitch = 0; onCar(true); return true; }
+  function carOut() { if (!carOn) return false; carOn = false; CAR.cruise = null; CAR.v = 0; const sx = Math.cos(CAR.yaw), sz = -Math.sin(CAR.yaw);
+    for (const k of [-1.6, 1.6, -2.2, 2.2]) { const x = CAR.x + sx * k, z = CAR.z + sz * k; if (walkable(x, z)) { pos.x = x; pos.z = z; break; } } yaw = CAR.yaw; pitch = 0; onCar(false); return true; }
+  function carHome() { CAR.x = L.CAR_STAND.x; CAR.z = L.CAR_STAND.z; CAR.yaw = L.CAR_STAND.yaw; CAR.v = 0; CAR.cruise = null; wings.car.position.set(CAR.x, 0, CAR.z); wings.car.rotation.y = CAR.yaw; }
+  // the cruise loop: round the hub (radius 15, clear of the fountain, stage and benches), into each court and once round its fountain
+  function cruiseRoute() { const pts = [], ring = (a) => [Math.sin(a) * 15, -Math.cos(a) * 15];
+    const startA = Math.atan2(CAR.x, -CAR.z); const order = geoms.map((g) => ({ g, a: (L.CIRCLES.find((c) => c === g.C).angle * Math.PI) / 180 })).sort((p1, p2) => ((p1.a - startA + 20 * Math.PI) % (2 * Math.PI)) - ((p2.a - startA + 20 * Math.PI) % (2 * Math.PI)));
+    let a = startA; order.forEach(({ g, a: ca }) => { let d = ((ca - a) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); const n = Math.max(1, Math.ceil(d / 0.35)); for (let i = 1; i <= n; i++) pts.push(ring(a + d * i / n)); a = ca;
+      const hm = g.hubMid, em = lerp(g.corr.entL, g.corr.entR, 0.5); pts.push([hm[0] - g.out[0] * 3, hm[1] - g.out[1] * 3], hm, em);
+      const f = FOUNT.find((q) => q.key === g.C.key), base = Math.atan2(em[0] - f.x, -(em[1] - f.z)); for (let i = 1; i <= 10; i++) { const t = base + (2 * Math.PI) * i / 10; pts.push([f.x + Math.sin(t) * 7.2, f.z - Math.cos(t) * 7.2]); }
+      pts.push(em, hm, [hm[0] - g.out[0] * 3, hm[1] - g.out[1] * 3]); });
+    return pts; }
+  function cruise(on) { if (!carOn) return false; CAR.cruise = on ? { pts: cruiseRoute(), i: 0, stuck: 0 } : null; return !!CAR.cruise; }
+  function carStep(dt, f, st) {
+    let steer = st, thr = f;
+    if (CAR.cruise && (Math.abs(f) > 0.05 || Math.abs(st) > 0.05)) CAR.cruise = null; // touching the controls takes over
+    if (CAR.cruise) { const C = CAR.cruise; let tgt = C.pts[C.i]; if (Math.hypot(tgt[0] - CAR.x, tgt[1] - CAR.z) < 1.6) { C.i = (C.i + 1) % C.pts.length; tgt = C.pts[C.i]; }
+      const want = yawTo(tgt[0] - CAR.x, tgt[1] - CAR.z); let d = want - CAR.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); steer = Math.max(-1, Math.min(1, -d * 2.2)); thr = Math.abs(d) > 1.2 ? 0.25 : 0.62; }
+    const target = thr * CAR.VMAX * (thr < 0 ? 0.45 : 1); CAR.v += (target - CAR.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(CAR.v) ? 2.6 : 3.2));
+    CAR.yaw -= steer * dt * 1.9 * Math.min(1, Math.abs(CAR.v) / 2.2) * Math.sign(CAR.v || 1);
+    const nx = CAR.x - Math.sin(CAR.yaw) * CAR.v * dt, nz = CAR.z - Math.cos(CAR.yaw) * CAR.v * dt;
+    if (carOK(nx, nz)) { CAR.x = nx; CAR.z = nz; if (CAR.cruise) CAR.cruise.stuck = 0; }
+    else if (carOK(nx, CAR.z)) { CAR.x = nx; CAR.v *= 0.85; } else if (carOK(CAR.x, nz)) { CAR.z = nz; CAR.v *= 0.85; }
+    else { CAR.v *= -0.25; if (CAR.cruise && (CAR.cruise.stuck += dt) > 0.8) { CAR.cruise.i = (CAR.cruise.i + 1) % CAR.cruise.pts.length; CAR.cruise.stuck = 0; } }
+    wings.car.position.set(CAR.x, 0, CAR.z); wings.car.rotation.y = CAR.yaw; wings.car.userData.wheels.forEach((w) => { w.rotation.x -= CAR.v * dt / 0.24; });
+    pos.x = CAR.x; pos.z = CAR.z; yaw = CAR.yaw;
+  }
+  // ---- Dec 1 2026: sit down in a Multiplex screen to watch (the page opens the stream over the mall) ----
+  const carAct = { x: CAR.x, z: CAR.z, r: 3.2, floor: "mall", label: "Get in the car", when: () => !carOn, run: () => carIn() }; actions.push(carAct);
+  function theaterSit(n) { const b = wings.bays.find((q) => q.n === n); if (!b || floor !== "mall" || ride || fall || trainOn || carOn) return false; standUp();
+    sitting = { theater: n, z: b.seat.at[1], x0: b.seat.at[0], x1: b.seat.at[0] }; pos.x = b.seat.at[0]; pos.z = b.seat.at[1]; yaw = b.seat.yaw; pitch = 0.1; vel.f = vel.s = 0; running = false; onSit(true);
+    const info = (wings.theaterInfo || []).find((x) => x.n === n) || null; onTheater({ screen: n, info }); return true; }
+  // ---- Dec 1 2026: "I'll walk": a tall marker over the place you picked on the Map; it goes when you get there ----
+  const beacon = new THREE.Group(); beacon.visible = false; scene.add(beacon); let beaconAt = null;
+  { const bm = new THREE.MeshBasicMaterial({ color: "#f3d98b", transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }); const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 5.2, 16, 1, true), bm); col.position.y = 2.6; beacon.add(col);
+    const ar = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.8, 20), new THREE.MeshBasicMaterial({ color: "#B8775A", toneMapped: false })); ar.rotation.x = Math.PI; ar.position.y = 1.4; ar.name = "arrow"; beacon.add(ar); }
+  function setBeacon(key) { const p = key ? places.find((q) => q.key === key) : null; if (!p || (p.floor && p.floor !== "mall")) { beacon.visible = false; beaconAt = null; return false; } beaconAt = { key, label: p.label, x: p.x, z: p.z }; beacon.position.set(p.x, 0, p.z); beacon.visible = true; return true; }
   function walkable(x, z) {
     if (floor === "up") return Math.hypot(x, z) < DISC + 1 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) && !houseSolid(x, z); // past DISC you fall
     if (floor === "garden") return gardenWalk(x, z);
-    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z) && !train.solid(x, z) && !fountainSolid(x, z) && !roomSolid(x, z);
+    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z) && !train.solid(x, z) && !fountainSolid(x, z) && !roomSolid(x, z) && !wings.solid(x, z) && !carSolid(x, z);
   }
   addEventListener("keydown", (e) => { if (/input|textarea|select/i.test(document.activeElement?.tagName || "")) return; if (paused) return;
     if (e.key === " " || e.code === "Space") { e.preventDefault(); if (!e.repeat) jump(); return; } // Dec 1 (t1170u): space bar jumps
     keys.add(e.key.toLowerCase()); if (e.key === "Enter" || e.key === "e") doAction(); });
+  addEventListener("blur", () => keys.clear());
   addEventListener("keyup", (e) => { if (e.key === " " || e.code === "Space") { if (!/input|textarea|select/i.test(document.activeElement?.tagName || "")) e.preventDefault(); return; } keys.delete(e.key.toLowerCase()); });
   let drag = null; const cv = renderer.domElement;
   let tap = null; const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -579,6 +635,7 @@ export function startMall(root, opts) {
   // tap / click a bench to sit on it (anyone, any time)
   cv.addEventListener("pointerup", (e) => { const t = tap; tap = null; if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || floor !== "mall" || ride || sitting || sitF) return;
     const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+    const wp = ray.intersectObjects(wings.picks, false)[0]; if (wp && wp.distance < 9) { const k = wp.object.userData.pick; if (k.kind === "screen") { theaterSit(k.n); return; } if (k.kind === "sign") { const sg = wings.signDefs.find((q) => q.key === k.key); if (sg) onSign(sg); return; } }
     const ch = ray.intersectObjects(cabinetMeshes, false)[0]; if (ch && ch.distance < 7) { const cb = ch.object.userData.cab; if (cb && cb.src) onArcade({ key: cb.key, label: cb.label, src: cb.src }); return; } // click / tap a cabinet to play
     const hit = ray.intersectObjects(benchMeshes, false)[0]; if (hit && hit.distance < 14) sit(hit.object.userData.bench, hit.point.x); });
   // sitting at a fountain: drag / swipe looks around the ceiling, but the view stays tilted up at it (Dec 1, t1167u: it was
@@ -629,7 +686,7 @@ export function startMall(root, opts) {
     if (k >= 1) { ride.i++; ride.t = 0; if (ride.i >= ride.legs.length) { setRide(null); feetY = 0; } }
   }
   function teleport(key) {
-    const p = places.find((q) => q.key === key); if (!p || fall) return false; if (trainOn) endTrain(); if (board || eject) { board = null; eject = null; onTrain(false); } stationOn = false; setRide(null); feetY = 0; standUp();
+    const p = places.find((q) => q.key === key); if (!p || fall) return false; if (carOn) { carOn = false; CAR.cruise = null; onCar(false); carHome(); } if (trainOn) endTrain(); beacon.visible = false; beaconAt = null; if (board || eject) { board = null; eject = null; onTrain(false); } stationOn = false; setRide(null); feetY = 0; standUp();
     const fl = p.floor || "mall"; if (floor !== fl) { floor = fl; lying = false; onFloor(floor); }
     pos.set(p.x, EYE, p.z); yaw = p.yaw; pitch = 0; return true;
   }
@@ -655,7 +712,9 @@ export function startMall(root, opts) {
   function ceilMinPitch() { return Math.max(0.45, Math.min(1.2, 0.3 + (ceilFov * Math.PI / 180) / 2)); }
   function clampCeilPitch(p) { return Math.max(ceilMinPitch(), Math.min(CEIL_MAX, p)); }
   function standUp() { if (sitF) { const f = sitF, dx = pos.x - f.x, dz = pos.z - f.z, d = Math.hypot(dx, dz) || 1; sitF = null; pos.x = f.x + dx / d * (f.r + 1.0); pos.z = f.z + dz / d * (f.r + 1.0); pitch = 0; onFountain(false); onSit(false); return; }
-    if (!sitting) return; const b = sitting; sitting = null; pos.z = b.z - 0.75; if (!walkable(pos.x, pos.z)) { pos.x = L.SPAWN.x; pos.z = L.SPAWN.z; } pitch = 0; onSit(false); }
+    if (!sitting) return; const b = sitting; sitting = null;
+    if (b.theater) { const bay = wings.bays.find((q) => q.n === b.theater), a = wings.MX.F.at(22.2, bay.vc); pos.x = a[0]; pos.z = a[1]; yaw = yawTo(-wings.MX.r.out[0], -wings.MX.r.out[1]); pitch = 0; onSit(false); return; }
+    pos.z = b.z - 0.75; if (!walkable(pos.x, pos.z)) { pos.x = L.SPAWN.x; pos.z = L.SPAWN.z; } pitch = 0; onSit(false); }
   // garden doors
   function goGarden() { if (floor !== "mall" || ride) return; standUp(); floor = "garden"; onFloor(floor); pos.x = GARDEN_IN.x; pos.z = GARDEN_IN.z; yaw = GARDEN_IN.yaw; pitch = 0; }
   function leaveGarden() { if (floor !== "garden") return; floor = "mall"; onFloor(floor); pos.x = GARDEN_BACK.x; pos.z = GARDEN_BACK.z; yaw = GARDEN_BACK.yaw; pitch = 0; }
@@ -785,7 +844,10 @@ export function startMall(root, opts) {
     if (board) boardStep(dt);
     if (eject) ejectStep(dt);
     let wantF = 0, wantS = 0;
-    if (!lying && !ride && !sitting && !sitF && !autorun && !fall && !trainOn && !board && !eject) {
+    if (carOn) { if (floor !== "mall" || fall || trainOn) { carOn = false; CAR.cruise = null; onCar(false); }
+      else { let f = padMove.f, st = padMove.s - padMove.t; if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
+        if (keys.has("a") || keys.has("arrowleft") || keys.has("q")) st -= 1; if (keys.has("d") || keys.has("arrowright")) st += 1; carStep(dt, Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, st))); } }
+    if (!carOn && !lying && !ride && !sitting && !sitF && !autorun && !fall && !trainOn && !board && !eject) {
       let f = padMove.f, s = padMove.s, t = padMove.t;
       if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a")) s -= 1; if (keys.has("d")) s += 1; if (keys.has("arrowleft") || keys.has("q")) t += 1; if (keys.has("arrowright")) t -= 1;
@@ -794,9 +856,10 @@ export function startMall(root, opts) {
     }
     // ease into and out of walking so a push never jerks you off (resistance, Bryan t1044u)
     const ea = Math.min(1, dt * ((Math.abs(wantF) + Math.abs(wantS)) > 0.01 ? 5 : 9)); vel.f += (wantF - vel.f) * ea; vel.s += (wantS - vel.s) * ea;
-    if (ride || lying || sitting || sitF || autorun || fall || trainOn || board || eject) { vel.f = 0; vel.s = 0; }
+    if (carOn || ride || lying || sitting || sitF || autorun || fall || trainOn || board || eject) { vel.f = 0; vel.s = 0; }
     if (running && !autorun && !runOK()) running = false; // left the run areas: back to walking (no distance cutoff any more)
-    if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * (running ? RUN_X : 1) * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const runNow = running || (keys.has("shift") && runOK()); // Dec 1: hold Shift to run
+    if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * (runNow ? RUN_X : 1) * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const mx = (fx * vel.f + rx * vel.s), mz = (fz * vel.f + rz * vel.s);
       const nx = pos.x + mx * sp, nz = pos.z + mz * sp;
       if (floor === "mall" && stationMove(nx, nz)) { /* on the station */ } else if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
@@ -810,11 +873,15 @@ export function startMall(root, opts) {
     if (jy > 0 || jv > 0) { if (!jumpOK()) { jy = 0; jv = 0; } else { jv -= GRAV * dt; jy += jv * dt; if (jy <= 0) { jy = 0; jv = 0; } } } // the jump: up, then gravity back down
     if (floor === "up" && !fall && Math.hypot(pos.x, pos.z) > DISC) startFall("jump"); // (the help run never takes you off; this is for anything else)
     // the art gallery's grand doorway: walking into it opens the gallery
-    if (floor === "mall" && galleryDoor && !ride && !fall) { const inside = L.inConvex([pos.x, pos.z], galleryDoor.poly, 0); if (inside && !portalBusy) { portalBusy = true; onPortal(galleryDoor.href); } else if (!inside) portalBusy = false; }
+    if (floor === "mall" && galleryDoor && !ride && !fall && !carOn) { const inside = L.inConvex([pos.x, pos.z], galleryDoor.poly, 0); if (inside && !portalBusy) { portalBusy = true; onPortal(galleryDoor.href); } else if (!inside) portalBusy = false; }
     const eye = lying ? 0.28 : sitting || sitF ? 1.15 : EYE; if (trainOn || eject) { /* camera set by the train / the flip */ } else if (board) pos.y = feetY + board.eye; else if (ride || fall) pos.y = feetY + EYE; else if (stationOn) pos.y += (feetY + eye - pos.y) * Math.min(1, dt * 10); else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
     { const fov = sitF ? ceilFov : sitting ? 40 : trainOn ? 62 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
     const third = camMode === "third" && !lying && !sitting && !sitF && !fall && !trainOn && !board && !eject;
-    if (eject) { /* set in ejectStep */ } else if (trainOn) { train.camera(cam, dt); } // the train view (like the bench zoom): in the car, turning to each shop's promo
+    if (eject) { /* set in ejectStep */ } else if (trainOn) { train.camera(cam, dt); } // the train view
+    else if (carOn) { // Dec 1: the car's chase camera, behind and above, kept inside the walls
+      const bx = Math.sin(CAR.yaw), bz = Math.cos(CAR.yaw); let d = 5.2; while (d > 1.2 && !W.walkable([CAR.x + bx * d, CAR.z + bz * d])) d -= 0.3;
+      const tp = cam.userData.carCam || (cam.userData.carCam = new THREE.Vector3(CAR.x + bx * d, 2.5, CAR.z + bz * d)); tp.lerp(new THREE.Vector3(CAR.x + bx * d, 2.5, CAR.z + bz * d), Math.min(1, dt * 6));
+      cam.position.copy(tp); cam.up.set(0, 1, 0); cam.lookAt(CAR.x - bx * 2, 1.0, CAR.z - bz * 2); cam.updateMatrixWorld(); } // (the train view, like the bench zoom: in the car, turning to each shop's promo)
     else if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
       const tx = pos.x, tz = pos.z, ty = feetY + jy + 0.9, d0 = Math.hypot(3.6, 0.8), ph = Math.max(-0.35, Math.min(1.1, Math.atan2(0.8, 3.6) - pitch * 0.8));
       let d = d0; const hx = Math.sin(yaw) * Math.cos(ph), hz = Math.cos(yaw) * Math.cos(ph);
@@ -829,6 +896,10 @@ export function startMall(root, opts) {
     { const k = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 1.6); escGlow.forEach((m, i) => { m.emissiveIntensity = i === escGlow.length - 1 ? 0.1 + 0.35 * k : 0.02 + 0.16 * k; }); }
     if (floor === "up") { skyU.uRot.value = now / 1000 * 0.004; sky.position.copy(pos);
       const dd = Math.hypot(pos.x, pos.z); if (!fall && dd < BARRIER) placePad(Math.atan2(pos.x, pos.z)); padM.map = padTex[Math.floor(now / 260) % 2]; } // the pad waits in front of you; its arrows flash
+    if (floor === "mall") { wings.stepDoors(dt, carOn ? { x: CAR.x, z: CAR.z } : pos); carAct.x = CAR.x; carAct.z = CAR.z;
+      if (frame % 600 === 0) wings.drawTheater(); // "now playing" moves on with the clock
+      if (beacon.visible) { beacon.getObjectByName("arrow").position.y = 1.4 + 0.25 * Math.sin(now / 300); if (Math.hypot(pos.x - beaconAt.x, pos.z - beaconAt.z) < 2.6) { beacon.visible = false; beaconAt = null; } } }
+    if (floor !== "mall" && carOn) carOut();
     if (floor === "mall") { stepJets(now); if (ceil.list.length > 1) { ceil.t += dt; if (ceil.t > 8) { ceil.t = 0; ceil.i = (ceil.i + 1) % ceil.list.length; showCeiling(); } } }
     if (floor === "garden") { skyU.uRot.value = now / 1000 * 0.004; skyG.position.copy(pos); }
     // walkers
@@ -856,7 +927,7 @@ export function startMall(root, opts) {
       const nk = nearList.map((a) => a.label).join("|"); if (nk !== lastNearKey) { lastNearKey = nk; onActions(nearList); }
       onPlace(floor === "up" ? { jumpOK: jumpOK(), floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying, running, runOK: runOK(), autorun: autorun ? autorun.phase : null,
           help: !fall && !autorun && !lying && Math.hypot(pos.x, pos.z) >= HELP_AT && Math.hypot(pos.x, pos.z) < HELP_TO, edge: !fall && Math.hypot(pos.x, pos.z) >= BARRIER,
-          onPad: !fall && Math.hypot(pos.x - pad.position.x, pos.z - pad.position.z) < 3.2 } : floor === "garden" ? { jumpOK: jumpOK(), floor, area: "garden", running, runOK: runOK() } : { jumpOK: jumpOK(), floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting, fountain: sitF ? sitF.key : null, train: trainOn, running: false, runOK: false });
+          onPad: !fall && Math.hypot(pos.x - pad.position.x, pos.z - pad.position.z) < 3.2 } : floor === "garden" ? { jumpOK: jumpOK(), floor, area: "garden", running, runOK: runOK() } : { jumpOK: jumpOK(), floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting, theater: sitting && sitting.theater ? sitting.theater : null, fountain: sitF ? sitF.key : null, train: trainOn, running: runNow, runOK: runOK(), car: carOn, cruise: !!CAR.cruise, beacon: beaconAt ? beaconAt.label : null });
     }
     renderer.render(cur, cam);
     raf = requestAnimationFrame(tick);
@@ -880,12 +951,16 @@ export function startMall(root, opts) {
     get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; }, get sitting() { return !!sitting; }, get falling() { return !!fall; },
     DISC, RINGS: RINGS.map((r) => r[0]), BAG, HOUSE, TENTS: TENTS.map((t) => ({ ...t })), STAGE: L.STAGE, PLACEHOLDERS: Object.keys(PLACEHOLDERS),
     get cam() { return camMode; }, setCam: (m) => { camMode = m === "third" ? "third" : "first"; },
-    state: () => ({ x: pos.x, z: pos.z, yaw, pitch: +pitch.toFixed(3), fov: +cam.fov.toFixed(1), autorun: autorun ? autorun.phase : null, fountain: sitF ? sitF.key : null, sitting: !!sitting, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null, trainMode: train.mode, trainV: +train.v.toFixed(2), dwell: +train.dwell.toFixed(2), stationOn, boarding: board ? board.phase : null, eject: !!eject, camY: +cam.position.y.toFixed(2), camPitch: +cam.rotation.x.toFixed(3) }),
+    state: () => ({ x: pos.x, z: pos.z, yaw, pitch: +pitch.toFixed(3), fov: +cam.fov.toFixed(1), autorun: autorun ? autorun.phase : null, fountain: sitF ? sitF.key : null, sitting: !!sitting, theater: sitting && sitting.theater ? sitting.theater : null, car: carOn, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null, trainMode: train.mode, trainV: +train.v.toFixed(2), dwell: +train.dwell.toFixed(2), stationOn, boarding: board ? board.phase : null, eject: !!eject, camY: +cam.position.y.toFixed(2), camPitch: +cam.rotation.x.toFixed(3) }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,
     npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2), moving: !!n.moving, wait: +n.wait.toFixed(2) })), // local preview / screenshots only
     debugNpc: (key, o) => { const n = npcs.find((q) => q.key === key); if (!n) return null; if (o) { if (o.x != null) n.x = o.x; if (o.z != null) n.z = o.z; if (o.wait != null) n.wait = o.wait; if (o.route) { n.route = o.route; n.i = o.i != null ? o.i : 1; } else if (o.i != null) n.i = o.i; } return { key: n.key, sprite: n.sprite, x: n.x, z: n.z, wait: n.wait, moving: !!n.moving }; }, // local preview / screenshots only
     debugSet: (o) => { if (o.stationOn != null) stationOn = !!o.stationOn; if (o.x != null) pos.x = o.x; if (o.z != null) pos.z = o.z; if (o.yaw != null) yaw = o.yaw; if (o.pitch != null) pitch = o.pitch; if (o.y != null) feetY = o.y; if (o.floor) { floor = o.floor; onFloor(floor); } if (stationOn && (o.x != null || o.z != null) && o.y == null) { const h = train.stationH(pos.x, pos.z); if (h != null) feetY = h; } },
+    // Dec 1 2026 NEM build: the Multiplex, the car, the Map beacon, the wings
+    setTheater: (rows) => wings.setTheater(rows || []), get theaterInfo() { return wings.theaterInfo; }, theaterSit, SCREENS: wings.bays.map((b) => b.n),
+    carIn, carOut, cruise, carHome, get car() { return { on: carOn, x: +CAR.x.toFixed(2), z: +CAR.z.toFixed(2), yaw: +CAR.yaw.toFixed(3), v: +CAR.v.toFixed(2), cruise: !!CAR.cruise }; },
+    setBeacon, get beacon() { return beaconAt ? { ...beaconAt } : null; }, wings, RUN_X,
     destroy: () => { cancelAnimationFrame(raf); renderer.dispose(); },
   };
 }

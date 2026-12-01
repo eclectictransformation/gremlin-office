@@ -340,10 +340,11 @@ screens.admin = async (tab = "people") => {
     sb.from("profiles").select("*").order("display_name"), sb.from("bots").select("*").order("id"),
     sb.from("bot_access").select("*"), sb.from("pending_people").select("*").order("login_id")]);
   const has = (u, b) => access.some((a) => a.user_id === u && a.bot_id === b);
-  const tabs = `<div class="tabs">${["people", "add", "mall", "bots", "tickets", "notices", "gallery", "audit"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ people: "People", add: "Add person", mall: "Mall & roles", bots: "Bots", tickets: "All tickets", notices: "Notices", gallery: "Gallery art", audit: "Audit log" }[t]}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${["people", "add", "mall", "mallctl", "bots", "tickets", "notices", "gallery", "audit"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ people: "People", add: "Add person", mall: "Mall & roles", mallctl: "Mall controls", bots: "Bots", tickets: "All tickets", notices: "Notices", gallery: "Gallery art", audit: "Audit log" }[t]}</button>`).join("")}</div>`;
   let html = "";
   // Role tiles + Mall & roles (Bryan t1154u, LOCAL BUILD): see admin-roles.js. Live needs the new SQL + admin-create-account (not applied).
   const R = window.DesksAdminRoles, rctx = { api: R.liveApi(sb, fn), esc, toast, rerender: (t) => screens.admin(t) };
+  const mctx = { theater: window.DesksTheater.liveApi(sb), leads: window.DesksLeads.liveApi(sb), esc, toast, fn, live: true, mallHref: "../sponsor-wing/", rerender: (t) => screens.admin(t) };
   if (tab === "people") {
     html = `<div class="card"><h2>People</h2><table><tr><th>Person</th><th>Bots they can ticket</th><th>Cap</th><th>Gets answers without my approval</th><th>Active</th><th></th></tr>
     ${people.map((p) => `<tr data-u="${p.id}"><td><b>${esc(p.display_name)}</b>${p.is_admin ? " (admin)" : ""}<br><span class="muted">${esc(p.login_id)}</span></td>
@@ -358,6 +359,8 @@ screens.admin = async (tab = "people") => {
     ${pending.length ? `<table>${pending.map((p) => `<tr><td><b>${esc(p.display_name)}</b><br><span class="muted">${esc(p.login_id)}</span></td><td>${p.bot_ids.map((id) => esc(bots.find((b) => b.id === id)?.name)).join(", ") || "<span class='muted'>no bots yet</span>"}</td><td><button data-finish="${esc(p.login_id)}">Finish setup</button></td></tr>`).join("")}</table>` : `<p class="muted">Nobody pending.</p>`}</div>`;
   } else if (tab === "mall") {
     html = await R.mallHtml(rctx);
+  } else if (tab === "mallctl") { // Dec 1 2026 NEM build: Multiplex scheduler, lead inbox, mall controls (admin-mall.js)
+    html = await window.DesksAdminMall.html(mctx);
   } else if (tab === "add") {
     html = (await R.addHtml(rctx)) + `<details class="card"><summary><b>Office only: send a one-time setup link instead (the old way)</b></summary><form id="addf">
      <label>Name</label><input id="a_name" required maxlength="60">
@@ -402,6 +405,7 @@ screens.admin = async (tab = "people") => {
   app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => screens.admin(b.dataset.tab)));
   if (tab === "add") R.wireAdd(app, rctx);
   if (tab === "mall") R.wireMall(app, rctx);
+  if (tab === "mallctl") window.DesksAdminMall.wire(app, mctx);
   app.querySelectorAll("tr[data-u]").forEach((tr) => {
     const u = tr.dataset.u;
     tr.querySelectorAll("[data-bot]").forEach((cb) => (cb.onchange = async () => {
@@ -500,13 +504,14 @@ screens.admin = async (tab = "people") => {
 // Local preview only (localhost ?demo=1&screen=admin): Add person tiles + Mall & roles on a mock in this browser. Never on live.
 screens.adminDemo = async (tab) => {
   if (!DEMO) return;
-  tab = tab || (location.search.match(/[?&]tab=(add|mall)/) || [])[1] || "add";
+  tab = tab || (location.search.match(/[?&]tab=(add|mallctl|mall)/) || [])[1] || "add";
   me = { id: "b", display_name: "Bryan Nolan", is_admin: true, active: true };
   const R = window.DesksAdminRoles, rctx = { api: R.demoApi(), esc, toast, rerender: (t) => screens.adminDemo(t) };
-  const tabs = `<div class="tabs">${["add", "mall"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ add: "Add person", mall: "Mall & roles" }[t]}</button>`).join("")}</div>`;
-  app.innerHTML = `<h1>Admin <span class="muted" style="font-size:.9rem">(local preview)</span></h1>${tabs}${tab === "add" ? await R.addHtml(rctx) : await R.mallHtml(rctx)}`;
+  const mctx = { theater: window.DesksTheater.mock, leads: window.DesksLeads.mock, esc, toast, fn: null, live: false, mallHref: "../sponsor-wing/", rerender: (t) => screens.adminDemo(t) };
+  const tabs = `<div class="tabs">${["add", "mall", "mallctl"].map((t) => `<button class="${t === tab ? "" : "ghost"}" data-tab="${t}">${{ add: "Add person", mall: "Mall & roles", mallctl: "Mall controls" }[t]}</button>`).join("")}</div>`;
+  app.innerHTML = `<h1>Admin <span class="muted" style="font-size:.9rem">(local preview)</span></h1>${tabs}${tab === "add" ? await R.addHtml(rctx) : tab === "mallctl" ? await window.DesksAdminMall.html(mctx) : await R.mallHtml(rctx)}`;
   app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => screens.adminDemo(b.dataset.tab)));
-  tab === "add" ? R.wireAdd(app, rctx) : R.wireMall(app, rctx);
+  tab === "add" ? R.wireAdd(app, rctx) : tab === "mallctl" ? window.DesksAdminMall.wire(app, mctx) : R.wireMall(app, rctx);
 };
 
 // ---------- router ----------

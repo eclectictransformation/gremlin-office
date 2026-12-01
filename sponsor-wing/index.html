@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>The Mall &middot; The Gremlin Desks</title>
+<title>The Mall &middot; Not Everything Matters</title>
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="../access/page.css">
 <link rel="stylesheet" href="../access/access.css">
@@ -58,6 +58,39 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
 #arcade-ov .ov-bar .da-btn{min-height:42px;padding:.45rem 1.1rem;font-size:1rem}
 #arcade-ov iframe{flex:1;width:100%;border:0;background:#000;display:block}
 #ceil-zoom[hidden]{display:none}
+/* ===== Dec 1 2026 NEM build (Bryan t1188u-t1211u): loading screen, Map button, teleport-or-walk, car, Multiplex, messages, restroom signs ===== */
+#nem-load{position:fixed;inset:0;z-index:120;background:#F1EDE2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;transition:opacity .5s}
+#nem-load img{width:min(240px,56vw);height:auto}
+#nem-load p{margin:0;font:700 1.1rem Georgia,serif;color:#3A4A33}
+#nem-load.gone{opacity:0;pointer-events:none}
+#b-map2{min-height:40px}
+#p-map-h{display:flex;align-items:center;gap:.55rem}
+#p-map-h img{width:42px;height:42px}
+#map-legend{display:flex;flex-wrap:wrap;gap:.3rem .7rem;margin:.4rem 0 0;font:600 .85rem system-ui}
+#map-legend span{display:inline-flex;align-items:center;gap:.3rem}
+#map-legend i{display:inline-block;width:14px;height:14px;border:2px solid #1A1A18;border-radius:3px}
+.modal .card .row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem}
+#m-tp .card{max-width:24rem}
+#hud-car{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(12px,env(safe-area-inset-top)) + 52px);display:flex;gap:.4rem;z-index:32}
+#hud-car[hidden]{display:none}
+@media (max-width:560px){#hud-car{top:auto;left:auto;right:12px;transform:none;bottom:calc(28px + env(safe-area-inset-bottom));flex-direction:column;align-items:stretch}}
+body.in-car #jump,body.in-car #run,body.in-car #acts{display:none!important}
+#theater-ov{position:fixed;inset:0;z-index:80;background:#000;display:flex;flex-direction:column}
+#theater-ov[hidden]{display:none}
+#theater-ov .ov-bar{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:calc(.4rem + env(safe-area-inset-top)) .6rem .4rem;background:#16120f;color:#f3d98b;font:700 1.05rem Georgia,serif}
+#theater-ov .ov-bar .da-btn{min-height:42px;padding:.45rem 1.1rem;font-size:1rem}
+#theater-ov .stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center}
+#theater-ov iframe,#theater-ov video{width:100%;height:100%;border:0;background:#000;display:block}
+#theater-ov .empty{color:#e9e1cf;text-align:center;font:1.1rem system-ui;padding:1rem;max-width:28rem}
+#theater-ov .empty b{display:block;font:700 1.4rem Georgia,serif;color:#f3d98b;margin-bottom:.4rem}
+#m-lead .card{max-width:26rem}
+#m-lead label{display:block;font:600 .92rem system-ui;margin:.5rem 0 .15rem}
+#m-lead input,#m-lead textarea{width:100%;box-sizing:border-box;font:1rem system-ui;padding:.5rem;border:2px solid #1A1A18;border-radius:8px;background:#fff}
+#m-lead textarea{min-height:6.5rem;resize:vertical}
+#m-lead .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+#m-lead .err{color:#8a2d1d;font-weight:700;min-height:1.2em;margin:.4rem 0 0}
+#m-sign .card{max-width:30rem}
+#m-sign canvas{width:100%;height:auto;border:2px solid #1A1A18;border-radius:8px;display:block}
 </style>
 <script>
 /* Dec 1 2026 (Bryan t1167u): a double tap must never zoom the page (it messed up the fountain view). Pinch zooms only the
@@ -78,6 +111,9 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
 <script src="../access/gallery-store.js"></script>
 <script src="../access/ceiling-store.js"></script>
 <script src="../access/walk-in.js"></script>
+<script src="../access/theater-store.js"></script>
+<script src="../access/lead-store.js"></script>
+<script src="booths.js"></script>
 <script src="gh-sprites.js"></script>
 <script src="space-worms.js"></script>
 <script src="grimble-conductor.js"></script>
@@ -85,6 +121,8 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
 <body>
 <!-- The mall. Anyone can walk it (guests too). It replaces the empty Sponsor Wing at this same address. -->
 <div id="mall" aria-label="The mall"></div>
+<!-- Dec 1 2026: the Not Everything Matters loading screen (goes when the mall is drawn) -->
+<div id="nem-load" role="status" aria-live="polite"><img src="brand/nem-logo-512.png" alt="Not Everything Matters" width="240" height="240"><p>Opening the mall&hellip;</p></div>
 
 <!-- Dec 1 2026 (Bryan t1170u): less clutter. Top: where you are + the online count on the left, one Menu button and
      Listen to music on the right. Bottom: only the joystick (phones) and the controls (actions, Run, Jump, Get up...). -->
@@ -98,6 +136,7 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
     <button class="da-btn" type="button" id="to-exit" hidden>Back to the EXIT</button>
   </div>
   <div class="hud" id="hud-tr">
+    <button class="da-btn" type="button" id="b-map2" aria-controls="p-map">Map</button>
     <button class="da-btn" type="button" id="b-menu" aria-expanded="false" aria-controls="menu">Menu</button>
     <div class="menu" id="menu" hidden role="menu" aria-label="Menu">
       <div class="menu-me"><canvas id="me-av" width="96" height="112" title="You" aria-label="Your avatar"></canvas><button class="da-btn ghost" type="button" id="b-av" role="menuitem">Change avatar</button></div>
@@ -143,7 +182,7 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
   <div id="ctl-row">
     <button class="da-btn" type="button" id="lie" hidden>Lie down</button>
     <button class="da-btn" type="button" id="sit-up" hidden>Get up</button>
-    <button class="da-btn" type="button" id="run" hidden aria-pressed="false">Run</button>
+    <button class="da-btn" type="button" id="run" hidden aria-pressed="false" title="Run (or hold Shift)">Run</button>
     <button class="da-btn" type="button" id="jump" hidden>Jump</button>
   </div>
 </div>
@@ -153,9 +192,10 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
 
 <section class="panel" id="p-map" hidden aria-labelledby="p-map-h">
   <button class="da-btn ghost x" type="button" data-close>Close</button>
-  <h2 id="p-map-h">Mall map</h2>
+  <h2 id="p-map-h"><img src="brand/nem-logo-192.png" alt="" width="42" height="42">Mall map</h2>
   <canvas id="map-cv" width="760" height="760" aria-label="Mall map. Tap a spot to go there."></canvas>
-  <p class="small" id="map-note">Tap a spot on the map, or use the List, to appear in front of it.</p>
+  <div id="map-legend"></div>
+  <p class="small" id="map-note">Tap a spot on the map, or use the List. You can teleport there or walk.</p>
 </section>
 
 <section class="panel" id="p-list" hidden aria-labelledby="p-list-h">
@@ -204,6 +244,43 @@ body.on-train #joy, body.on-train #b-menu, body.on-train #menu, body.on-train #j
 <div id="arcade-ov" hidden role="dialog" aria-modal="true" aria-labelledby="arcade-ov-h">
   <div class="ov-bar"><b id="arcade-ov-h"></b><button class="da-btn" type="button" id="arcade-ov-x">Close</button></div>
   <iframe id="arcade-ov-f" title="Arcade game" src="about:blank" allow="autoplay; fullscreen; gamepad" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-modals"></iframe>
+</div>
+<!-- Dec 1 2026: "Would you rather teleport than walk?" (Map and List) -->
+<div class="modal" id="m-tp" hidden role="dialog" aria-modal="true" aria-labelledby="m-tp-h">
+  <div class="card">
+    <h2 id="m-tp-h" style="font:700 1.2rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .4rem">Would you rather teleport than walk?</h2>
+    <p id="m-tp-to" style="margin:.2rem 0"></p>
+    <div class="row"><button class="da-btn" type="button" id="tp-go">Teleport</button><button class="da-btn ghost" type="button" id="tp-walk">I'll walk</button><button class="da-btn ghost" type="button" id="tp-x">Cancel</button></div>
+  </div>
+</div>
+<!-- Dec 1 2026: the car -->
+<div id="hud-car" hidden><button class="da-btn" type="button" id="car-cruise" aria-pressed="false">Cruise the loop</button><button class="da-btn ghost" type="button" id="car-out">Get out</button></div>
+<!-- Dec 1 2026: the Multiplex. Sit down at a screen: what's playing fills the screen over the mall. -->
+<div id="theater-ov" hidden role="dialog" aria-modal="true" aria-labelledby="theater-ov-h">
+  <div class="ov-bar"><b id="theater-ov-h"></b><button class="da-btn" type="button" id="theater-ov-x">Get up</button></div>
+  <div class="stage" id="theater-stage"></div>
+</div>
+<!-- Dec 1 2026: Leave a message (every shop and booth). The hidden "website" box is a trap for bots. -->
+<div class="modal" id="m-lead" hidden role="dialog" aria-modal="true" aria-labelledby="m-lead-h">
+  <form class="card" id="lead-form" novalidate>
+    <h2 id="m-lead-h" style="font:700 1.2rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .2rem">Leave a message</h2>
+    <p class="small" id="lead-to" style="margin:0 0 .3rem"></p>
+    <label for="lead-name">Your name</label><input id="lead-name" maxlength="80" autocomplete="name">
+    <label for="lead-email">Email</label><input id="lead-email" type="email" maxlength="200" autocomplete="email">
+    <label for="lead-phone">Phone (if you'd rather get a call)</label><input id="lead-phone" type="tel" maxlength="40" autocomplete="tel">
+    <label for="lead-msg">Message</label><textarea id="lead-msg" maxlength="1500" required></textarea>
+    <div class="hp" aria-hidden="true"><label for="lead-website">Website</label><input id="lead-website" tabindex="-1" autocomplete="off"></div>
+    <p class="err" id="lead-err" aria-live="polite"></p>
+    <div class="row"><button class="da-btn" type="submit" id="lead-send">Send</button><button class="da-btn ghost" type="button" id="lead-x">Cancel</button></div>
+  </form>
+</div>
+<!-- Dec 1 2026: a restroom sign, to download -->
+<div class="modal" id="m-sign" hidden role="dialog" aria-modal="true" aria-labelledby="m-sign-h">
+  <div class="card">
+    <h2 id="m-sign-h" style="font:700 1.2rem Georgia,serif;color:#3A4A33;margin:.1rem 0 .4rem">A sign for your own restroom</h2>
+    <canvas id="sign-cv" width="900" height="600"></canvas>
+    <div class="row"><button class="da-btn" type="button" id="sign-dl">Download this sign (PNG)</button><button class="da-btn ghost" type="button" id="sign-x">Close</button></div>
+  </div>
 </div>
 <div id="fall-ad" hidden aria-live="polite"><p class="fa-line" id="fa-line"></p><div class="fa-card"><img id="fa-img" alt="" hidden><b id="fa-name"></b><p id="fa-text"></p></div></div>
 <div id="fall-msg" hidden aria-live="polite">Now back to the mall</div>

@@ -73,15 +73,18 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   { const every = 4, n = Math.floor(N / every), tg = new THREE.BoxGeometry(0.78, 0.05, 0.12), im = new THREE.InstancedMesh(tg, tieM, n), m4 = new THREE.Matrix4();
     for (let k = 0; k < n; k++) { const q = S[k * every], b = q.up.clone().cross(q.t).normalize(), pos = q.p.clone().addScaledVector(q.up, -0.06);
       m4.makeBasis(b, q.up, q.t); m4.setPosition(pos); im.setMatrixAt(k, m4); } scene.add(im); }
-  // posts: from the floor to the spine, every ~3.4 m where the track runs level (none on the loops or over the deck)
-  const posts = [];
-  { const pg = new THREE.CylinderGeometry(0.07, 0.09, 1, 10);
+  // posts: from the floor to the spine where the track runs level (none on the loops or over the deck).
+  // Dec 1 2026 (Bryan t1188u): far fewer posts, about every 12 m instead of every 3.4 m, a little sturdier. The track stays
+  // at the same height. None on the car stand by the entrance.
+  const posts = [], POST_EVERY = 12;
+  { const pg = new THREE.CylinderGeometry(0.1, 0.13, 1, 12);
+    const nearCar = (x, z) => L.CAR_STAND && Math.hypot(x - L.CAR_STAND.x, z - L.CAR_STAND.z) < 3.4;
     // t1165u: no posts in the walk-in lane of the art gallery's grand doorway
     const EF = L.entranceFrame(), GD = L.ENTRANCE.doors.find((d) => d.grand), gp = GD ? [EF.m[0] + EF.al[0] * GD.offset, EF.m[1] + EF.al[1] * GD.offset] : null;
     const inLane = (x, z) => gp && Math.abs((x - gp[0]) * EF.al[0] + (z - gp[1]) * EF.al[1]) < GD.grand.w / 2 + 0.9 && ((x - gp[0]) * EF.inward[0] + (z - gp[1]) * EF.inward[1]) < 12;
-    for (let s = 1.7; s < LEN; s += 3.4) { const q = at(s); if (q.inLoop || q.up.y < 0.97 || q.zone === "station" || inLane(q.p.x, q.p.z)) continue;
+    for (let s = 1.7; s < LEN; s += POST_EVERY) { let q = at(s); if (nearCar(q.p.x, q.p.z)) q = at(Math.min(LEN - 0.1, s + 3.4)); if (q.inLoop || q.up.y < 0.97 || q.zone === "station" || inLane(q.p.x, q.p.z) || nearCar(q.p.x, q.p.z)) continue;
       const h = q.p.y - 0.34; const m = new THREE.Mesh(pg, postM); m.scale.set(1, h, 1); m.position.set(q.p.x, h / 2, q.p.z); scene.add(m);
-      posts.push([q.p.x, q.p.z]); box(q.p.x, 0.02, q.p.z, 0.36, 0.04, 0.36, mat(PAL.ink)); } }
+      posts.push([q.p.x, q.p.z]); box(q.p.x, 0.02, q.p.z, 0.44, 0.04, 0.44, mat(PAL.ink)); } }
 
   // ---------------- the station: a little deck by the escalator, with steps up along the wall ----------------
   const stDir = [-er.side[0], -er.side[1]]; // the way the train leaves (toward the escalator)
@@ -114,7 +117,7 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   const solid = (x, z) => { const [o, i] = sUV(x, z), side = i > 0 && i < 1.5 + R0;
     if (side && o > 2.35 && o < 5.05 + R0) return true;                                     // under / beside the high part of the steps
     if (side && o > 1.85 - R0 && o <= 2.35 && !(i >= SB.i0 && i <= SB.i1)) return true;    // the low end, except the way up
-    return posts.some(([px, pz]) => Math.abs(x - px) < 0.12 + R0 && Math.abs(z - pz) < 0.12 + R0); };
+    return posts.some(([px, pz]) => Math.abs(x - px) < 0.15 + R0 && Math.abs(z - pz) < 0.15 + R0); };
   const foot = P(4.0, 4.4, 0); const FOOT = { x: foot.x, z: foot.z, yaw: Math.atan2(-er.out[0], -er.out[1]) }; // at the foot of the station, facing it
   // the walk from the floor up to the car: around the deck, up the steps, across the landing, into the back seat
   const W2 = (o, i, h) => { const q = P(o, i, 0); return { x: q.x, z: q.z, h }; };

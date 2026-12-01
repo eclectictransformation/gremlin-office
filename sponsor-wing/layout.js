@@ -12,9 +12,11 @@ export const HUB = { apothem: 20, sides: 6 };
 export const CIRCLES = [
 // t1165u: circles larger too (were ru 12, depth 5, corridor 6, corridorW 9). The far circle (north, Spots 21-30) has one
 // extra wide opening straight across from its way in: the Steampunk Wing, coming soon (gate down).
-  { key: "contractors", label: "Spots 1\u201310", first: 1, angle: 240, ru: 15, rv: 15, shops: 10, depth: 6, corridor: 8, corridorW: 11 },
+  // Dec 1 2026 (NEM build, Bryan t1211u): the West court gets the Massage & Wellness wing straight across from its way in
+  // (wing: "wellness"), the same way the North court has the Steampunk Wing (wing: "steampunk"). Spot ids don't change.
+  { key: "contractors", label: "Spots 1\u201310", first: 1, angle: 240, ru: 15, rv: 15, shops: 10, depth: 6, corridor: 8, corridorW: 11, wing: "wellness" },
   { key: "retail", label: "Spots 11\u201320", first: 11, angle: 120, ru: 15, rv: 15, shops: 10, depth: 6, corridor: 8, corridorW: 11 },
-  { key: "food", label: "Spots 21\u201330", first: 21, angle: 0, ru: 15, rv: 15, shops: 10, depth: 6, corridor: 8, corridorW: 11, wing: true },
+  { key: "food", label: "Spots 21\u201330", first: 21, angle: 0, ru: 15, rv: 15, shops: 10, depth: 6, corridor: 8, corridorW: 11, wing: "steampunk" },
 ];
 export const OPENING = 3.4; // shop-front opening width
 const rad = (a) => (a * Math.PI) / 180;
@@ -42,7 +44,7 @@ export function circleGeom(C) {
   const shops = [], half = Math.ceil(C.shops / 2), segOf = (k) => (C.wing && k > half ? k + 1 : k); // the wing takes the segment straight across
   let wing = null;
   if (C.wing) { const j = half + 1, a = inner[j], b = inner[j + 1], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], iw = [center[0] - mid[0], center[1] - mid[1]], Li = Math.hypot(...iw);
-    wing = { id: C.key + "-wing", a, b, oa: outer[j], ob: outer[j + 1], mid, inward: [iw[0] / Li, iw[1] / Li], front: add(mid, [iw[0] / Li, iw[1] / Li], 2.6) }; }
+    wing = { id: C.key + "-wing", kind: C.wing, a, b, oa: outer[j], ob: outer[j + 1], mid, inward: [iw[0] / Li, iw[1] / Li], front: add(mid, [iw[0] / Li, iw[1] / Li], 2.6) }; }
   for (let k = 1; k <= C.shops; k++) {
     const j = segOf(k), a = inner[j], b = inner[j + 1], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const inward = [center[0] - mid[0], center[1] - mid[1]], L = Math.hypot(...inward), n = [inward[0] / L, inward[1] / L];
@@ -62,7 +64,9 @@ export function circleGeom(C) {
 // top + 0.75 m and ran past 6.1 m). top 5.3 -> 3.9 brings the whole sign down under the ceiling and into view.
 export const BIG_ROOMS = [
   { key: "arcade", label: "Arcade", angle: 60, offset: -5.6, w: 9, d: 12, opening: 5.6, top: 3.9 },
-  { key: "theater", label: "Movie theater", angle: 60, offset: 5.6, w: 9, d: 12, opening: 5.6, top: 3.9, soon: true },
+  // Dec 1 2026 (Bryan t1211u): the Movie theater is now the Multiplex. This 9 x 12 m room is its lobby; the concourse,
+  // Screen 1-3 and the restrooms are behind it (MULTIPLEX below). Not "coming soon" any more.
+  { key: "theater", label: "Multiplex", angle: 60, offset: 5.6, w: 9, d: 12, opening: 5.6, top: 3.9 },
   { key: "library", label: "Library", angle: 300, offset: -6.5, w: 9, d: 12, opening: 5.6, top: 3.9, soon: true },
 ];
 export const ARCADE = BIG_ROOMS[0];
@@ -115,6 +119,45 @@ export const ARCADE_LINKS = [
   { key: "bowling", label: "Gremlin Bowling", href: "../workshop/bowling/" }, // t1165u: the existing bowling game (workshop/bowling/)
 ];
 
+// ================= Dec 1 2026 NEM build (Bryan t1211u): Massage & Wellness wing, Multiplex, restrooms, car =================
+// A local frame: at(u, v) = origin + out * u + side * v. rect(u0, u1, v0, v1) is a convex quad in that frame.
+export function frameOf(origin, out, side) {
+  const at = (u, v) => [origin[0] + out[0] * u + side[0] * v, origin[1] + out[1] * u + side[1] * v];
+  return { origin, out, side, at, rect: (u0, u1, v0, v1) => [at(u0, v0), at(u0, v1), at(u1, v1), at(u1, v0)],
+    uv: (x, z) => { const dx = x - origin[0], dz = z - origin[1]; return [dx * out[0] + dz * out[1], dx * side[0] + dz * side[1]]; } };
+}
+// Massage & Wellness wing (name may change): through the West court's far opening (automatic glass doors), a short
+// vestibule (the old wing segment), then a long hall with 12 booths, 6 on each side wall. Booth kinds cycle
+// massage / acupuncture / energy work. All booths start "available". Ids wellness-1..12 (mall_leads.spot).
+export const WELLNESS = { circle: "contractors", label: "Massage & Wellness", len: 24, half: 8, perSide: 6, pitch: 3.4, boothW: 3.0, boothD: 2.6, door: 6.4, doorTop: 4.4,
+  kinds: ["Massage", "Acupuncture", "Energy work"] };
+export function wellnessGeom() {
+  const C = CIRCLES.find((c) => c.key === WELLNESS.circle), g = circleGeom(C), w = g.wing, N = C.shops + 1 + (C.wing ? 1 : 0);
+  const F = frameOf(g.center, g.out, g.side), uIn = C.ru * Math.cos(Math.PI / N), u0 = (C.ru + C.depth) * Math.cos(Math.PI / N), u1 = u0 + WELLNESS.len, hv = WELLNESS.half;
+  const booths = [];
+  for (let k = 0; k < 2 * WELLNESS.perSide; k++) { const sideK = k < WELLNESS.perSide ? -1 : 1, i = k % WELLNESS.perSide, u = u0 + 3.2 + i * WELLNESS.pitch;
+    booths.push({ id: "wellness-" + (k + 1), n: k + 1, kind: WELLNESS.kinds[k % 3], sideK, u, v0: sideK * hv, v1: sideK * (hv - WELLNESS.boothD), vMid: sideK * (hv - WELLNESS.boothD / 2),
+      front: F.at(u, sideK * (hv - WELLNESS.boothD - 1.0)), inward: [-g.side[0] * sideK, -g.side[1] * sideK] }); }
+  return { C, g, w, F, uIn, u0, u1, hv, booths, hall: F.rect(u0, u1, -hv, hv), vest: [w.a, w.b, w.ob, w.oa],
+    innerDoor: quadAround(F.at(uIn, 0), g.side, g.out, WELLNESS.door - 0.6, 1.8), outerDoor: quadAround(F.at(u0, 0), g.side, g.out, WELLNESS.door - 0.6, 1.8),
+    front: F.at(uIn - 2.2, 0), hallFront: F.at(u0 + 1.6, 0) };
+}
+// Multiplex: lobby = the old theater room (u 0..12). Behind it a concourse (u 12..20) and three screening rooms
+// (u 20..34), Screen 1-3 side by side. Restrooms off the concourse on the Arcade side (v -16..-22).
+export const MULTIPLEX = { cu0: 12, cu1: 20, bu1: 34, v0: -16, v1: 8, lobbyOpen: 7, lobbyTop: 4.4, bayDoor: 3.2, bayTop: 2.8,
+  screens: [{ n: 1, v0: -16, v1: -8 }, { n: 2, v0: -8, v1: 0 }, { n: 3, v0: 0, v1: 8 }], rows: [24.6, 26.6, 28.6] };
+export const RESTROOM = { u0: 13, u1: 21, v0: -22, v1: -16, doorU: 14.4, doorW: 1.6 };
+export function multiplexGeom() {
+  const R0 = BIG_ROOMS.find((r) => r.key === "theater"), r = roomOff(R0), F = frameOf(r.mid, r.out, r.side), M = MULTIPLEX;
+  const bays = M.screens.map((s) => ({ ...s, vc: (s.v0 + s.v1) / 2, poly: F.rect(M.cu1, M.bu1, s.v0, s.v1), door: quadAround(F.at(M.cu1, (s.v0 + s.v1) / 2), r.out, r.side, 1.6, M.bayDoor - 0.6) }));
+  bays.forEach((b) => { b.door = quadAround(F.at(M.cu1, b.vc), r.side, r.out, M.bayDoor - 0.6, 1.8); });
+  const RR = RESTROOM;
+  return { R0, r, F, bays, lobby: r.poly, concourse: F.rect(M.cu0, M.cu1, M.v0, M.v1), lobbyDoor: quadAround(F.at(M.cu0, 0), r.side, r.out, M.lobbyOpen - 0.6, 1.8),
+    restroom: F.rect(RR.u0, RR.u1, RR.v0, RR.v1), restroomDoor: quadAround(F.at(RR.doorU, RR.v1), r.out, r.side, RR.doorW - 0.4, 1.8) };
+}
+// The car hop-in stand (research: off to one side of the entrance inside the hub, clear of the fountain axis and the gallery).
+export const CAR_STAND = { x: 13.0, z: 9.6, yaw: Math.PI * 0.5 };
+
 // ---- walkable areas (convex polygons with a wall margin), like office3d's walkable rects ----
 export function inConvex(p, poly, m = 0) {
   let sgn = 0; for (let i = 0; i < poly.length; i++) {
@@ -147,6 +190,10 @@ export function buildWalk(M = 0.28) {
   // the art gallery's grand doorway: a short way in behind the entrance wall. Walking into it opens the gallery.
   { const E = entranceFrame(), d = ENTRANCE.doors.find((x) => x.grand), p = [E.m[0] + E.al[0] * d.offset, E.m[1] + E.al[1] * d.offset], out = [-E.inward[0], -E.inward[1]];
     areas.push({ poly: quadAround([p[0] + out[0] * (d.grand.d / 2 - 0.2), p[1] + out[1] * (d.grand.d / 2 - 0.2)], E.al, out, d.grand.w - 0.6, d.grand.d + 0.4), m: 0, name: "gallery-door" }); }
+  // Dec 1 2026: the Massage & Wellness wing, the Multiplex (concourse, Screen 1-3) and the restrooms
+  { const W = wellnessGeom(); areas.push({ poly: W.vest, m: M, name: "wellness-vestibule" }, { poly: W.innerDoor, m: 0, name: "wellness-door" }, { poly: W.outerDoor, m: 0, name: "wellness-door2" }, { poly: W.hall, m: M, name: "wellness" }); }
+  { const X = multiplexGeom(); areas.push({ poly: X.lobbyDoor, m: 0, name: "multiplex-door" }, { poly: X.concourse, m: M, name: "multiplex" }, { poly: X.restroomDoor, m: 0, name: "restroom-door" }, { poly: X.restroom, m: M, name: "restroom" });
+    X.bays.forEach((b) => areas.push({ poly: b.door, m: 0, name: "screen-door-" + b.n }, { poly: b.poly, m: M, name: "screen-" + b.n })); }
   // walkable(p, shut): shut is a Set of shop ids whose rolling gate is down (you can't go in)
   return { areas, geoms, walkable: (p, shut) => areas.some((a) => !(shut && a.shop && shut.has(a.shop)) && inConvex(p, a.poly, a.m)), areaAt: (p) => { const a = areas.find((z) => inConvex(p, z.poly, z.m) && !/door|path/.test(z.name)); return a ? a.name : null; } };
 }

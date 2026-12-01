@@ -3,8 +3,10 @@ import { webglOK, startMall } from "./mall3d.js";
 import * as L from "./layout.js";
 import { startPresence, makeOnlineCounter } from "./presence.js";
 import { MallMusic } from "./mall-music.js";
+import { drawSign, downloadSign } from "./restroom-signs.js"; // Dec 1 2026 NEM build
 
 const $ = (id) => document.getElementById(id);
+const TH = window.DesksTheater || null, LEADS = window.DesksLeads || null; // Dec 1 2026: the Multiplex schedule + Leave a message
 const A = window.DesksAccess, M = window.DesksMall, GH = window.GHSprites, esc = A.esc, CEIL = window.DesksCeiling || null;
 const qs = new URLSearchParams(location.search);
 const me = await A.ready;
@@ -53,7 +55,7 @@ function picker() {
 // ---- no WebGL: list only ----
 let mall = null;
 if (!webglOK()) {
-  $("nogl").hidden = false;
+  $("nogl").hidden = false; $("nem-load").hidden = true;
   $("nogl").innerHTML = "<h1>The mall</h1><p>This device can't draw the 3D mall. Here is the list of places.</p>" + spots.map((s) => "<p>" + esc(M.spotLabel(s)) + (s.owner ? "" : " (empty)") + "</p>").join("");
 } else {
   drawAv($("me-av"), avatar);
@@ -76,8 +78,10 @@ if (!webglOK()) {
         $("to-exit").hidden = !(p.exitDist > 150) || p.falling || !!p.autorun; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
       if (p.floor === "garden") { $("where").textContent = "Garden"; return; }
       const area = p.area, s = spots.find((z) => z.id === area), c = L.CIRCLES.find((z) => z.key === area);
-      const big = L.BIG_ROOMS.find((R) => R.key === area);
-      $("where").textContent = p.fountain ? "At the fountain" : s ? M.spotLabel(s) : c ? c.label : big ? big.label : area === "escalator" ? "Escalator" : "The mall";
+      const big = L.BIG_ROOMS.find((R) => R.key === area), scr = /^screen-(\d+)/.exec(area || "");
+      const extra = { wellness: "Massage & Wellness", "wellness-vestibule": "Massage & Wellness", "wellness-door": "Massage & Wellness", "wellness-door2": "Massage & Wellness",
+        multiplex: "Multiplex", "multiplex-door": "Multiplex", restroom: "Restrooms", "restroom-door": "Restrooms" }[area];
+      $("where").textContent = p.car ? (p.cruise ? "In the car: cruising" : "In the car") : p.theater ? "Multiplex \u00b7 Screen " + p.theater : p.fountain ? "At the fountain" : s ? M.spotLabel(s) : c ? c.label : big ? big.label : scr ? "Multiplex \u00b7 Screen " + scr[1] : extra ? extra : area === "escalator" ? "Escalator" : "The mall";
     },
     // Lie down is upstairs only. The radio bar is everywhere in the mall (Bryan, Nov 30 2026: radio everywhere) and a
     // station keeps playing across the mall floor, the escalator rides, upstairs and the garden. No mall music.
@@ -89,6 +93,7 @@ if (!webglOK()) {
     onBoost: () => { sfx.play("boost"); },
     onFountain: (on) => { $("ceil-zoom").hidden = !on; },
     onArcade: (g) => openGame(g), // Dec 1: a cabinet in the Arcade: the game opens over the mall
+    onLead: (o) => openLead(o), onTheater: (o) => openTheater(o), onSign: (sg) => openSign(sg), onCar: (on) => carUi(on), // Dec 1 NEM build
     onTrain: (on) => trainUi(on),
     onTrainShop: (info) => promoUi(info),
   });
@@ -97,6 +102,9 @@ if (!webglOK()) {
   if (CEIL) { CEIL.api.showing().then((list) => mall.setCeiling(list)).catch(() => mall.setCeiling([]));
     CEIL.api.amInvestor(me).then((yes) => { $("ed-ceiling").hidden = !yes; }).catch(() => {}); }
   window.__mall = mall; // local preview / screenshots only
+  // Dec 1: the Multiplex schedule (Office Admin > Mall controls). Read every minute; the screens redraw on their own.
+  if (TH) { const pull = () => TH.api.list().then((rows) => { theaterRows = rows || []; mall.setTheater(theaterRows); }).catch(() => {}); pull(); setInterval(pull, 60000); }
+  requestAnimationFrame(() => requestAnimationFrame(() => { const ld = $("nem-load"); if (ld) { ld.classList.add("gone"); setTimeout(() => { ld.hidden = true; }, 600); } }));
   setInterval(() => presence.update(mall.state()), 300);
   // online count
   const counter = makeOnlineCounter();
@@ -145,23 +153,24 @@ function menuOpen(on) { $("menu").hidden = !on; $("b-menu").setAttribute("aria-e
 $("b-menu").onclick = (e) => { e.stopPropagation(); menuOpen($("menu").hidden); };
 $("menu").addEventListener("click", (e) => { if (e.target.closest("button,a") && e.target.id !== "b-cam") menuOpen(false); });
 document.addEventListener("pointerdown", (e) => { if (!$("menu").hidden && !e.target.closest("#menu,#b-menu")) menuOpen(false); }, true);
-addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("arcade-ov").hidden) closeGame(); else menuOpen(false); } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("arcade-ov").hidden) closeGame(); else if (!$("theater-ov").hidden) closeTheater(); else if (!$("m-lead").hidden) closeLead(); else if (!$("m-sign").hidden) $("m-sign").hidden = true; else if (!$("m-tp").hidden) $("m-tp").hidden = true; else menuOpen(false); } });
 const panels = ["p-map", "p-list"];
 const toggle = (id) => panels.forEach((p) => { $(p).hidden = p === id ? !$(p).hidden : true; if (p === "p-map" && !$(p).hidden) drawMap(); });
 $("b-map").onclick = () => toggle("p-map"); $("b-list").onclick = () => toggle("p-list");
+$("b-map2").onclick = () => { menuOpen(false); toggle("p-map"); }; // Dec 1: the Map is its own button at the top now
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (b.closest(".panel").hidden = true)));
 
 // ---- list: walk there, or tap to appear in front of it ----
 function drawList() {
   if (!mall) return;
-  const groups = ["Mall", ...L.CIRCLES.map((c) => c.label), "Ways out"], box = $("plist"); box.innerHTML = "";
+  const groups = ["Mall", ...L.CIRCLES.map((c) => c.label), "Massage & Wellness", "Multiplex", "Ways out"], box = $("plist"); box.innerHTML = "";
   groups.forEach((g) => {
     const items = mall.places.filter((p) => p.group === g); if (!items.length) return;
     const h = document.createElement("h3"); h.textContent = g; box.appendChild(h);
     items.forEach((p) => { const b = document.createElement("button"); b.type = "button";
       const sp = p.spot ? spots.find((z) => z.id === p.spot.id) : null, look = sp ? looks.get(sp.id) : null;
       b.innerHTML = esc(p.label) + (sp ? (sp.owner ? (look && look.bannerText ? ' <span class="empty">&middot; ' + esc(look.bannerText) + "</span>" : "") : ' <span class="empty">(empty)</span>') : "");
-      b.onclick = () => { mall.teleport(p.key); $("p-list").hidden = true; }; box.appendChild(b); });
+      b.onclick = () => { $("p-list").hidden = true; askTeleport(p); }; box.appendChild(b); });
   });
 }
 drawList();
@@ -176,16 +185,20 @@ function drawMap() {
   const geoms = mall ? mall.geoms : L.CIRCLES.map(L.circleGeom);
   let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
   geoms.forEach((q) => q.outer.forEach(([x, z]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }));
+  const WG = L.wellnessGeom(), MX = L.multiplexGeom(); [WG.hall, ...MX.bays.map((b) => b.poly), MX.restroom].forEach((pp) => pp.forEach(([x, z]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }));
   minz = Math.min(minz, -24); maxz = Math.max(maxz, 26);
   const s = Math.min((W - 40) / (maxx - minx), (Hh - 40) / (maxz - minz)), ox = W / 2 - s * (minx + maxx) / 2, oz = Hh / 2 - s * (minz + maxz) / 2;
   const P = (p) => [ox + p[0] * s, oz + p[1] * s]; mapXf = { s, ox, oz };
   const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 2; g.stroke(); };
-  poly(L.hubPoly(), "#d8cfbd");
-  [...L.BIG_ROOMS, L.ESCALATOR].forEach((R) => poly(L.roomOff(R).poly, "#b08a62"));
-  geoms.forEach((q) => { poly([q.corr.hubL, q.corr.hubR, q.corr.entR, q.corr.entL], "#8fa283"); poly(q.inner, "#d8cfbd");
+  // Dec 1 2026 (Bryan t1188u): each court has its own colour, the same in the legend
+  poly(L.hubPoly(), MAP_COL.hub);
+  [...L.BIG_ROOMS, L.ESCALATOR].forEach((R) => poly(L.roomOff(R).poly, R.key ? MAP_COL.fun : MAP_COL.fun));
+  poly(WG.vest, MAP_COL.wellness); poly(WG.hall, MAP_COL.wellness); WG.booths.forEach((b) => poly([WG.F.at(b.u - 1.5, b.v0), WG.F.at(b.u + 1.5, b.v0), WG.F.at(b.u + 1.5, b.v1), WG.F.at(b.u - 1.5, b.v1)], "#e6bf86"));
+  poly(MX.concourse, MAP_COL.fun); MX.bays.forEach((b) => poly(b.poly, "#c4796a")); poly(MX.restroom, MAP_COL.restroom);
+  geoms.forEach((q) => { const cc = MAP_COL[q.C.key] || "#d8cfbd"; poly([q.corr.hubL, q.corr.hubR, q.corr.entR, q.corr.entL], cc); poly(q.inner, cc);
     q.shops.forEach((sh) => { const sp = spots.find((z) => z.id === sh.id); poly([sh.a, sh.b, sh.ob, sh.oa], sp && sp.owner ? "#A6B89A" : "#b08a62");
       const c = P([(sh.a[0] + sh.b[0] + sh.oa[0] + sh.ob[0]) / 4, (sh.a[1] + sh.b[1] + sh.oa[1] + sh.ob[1]) / 4]); g.fillStyle = "#1A1A18"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(sh.num), c[0], c[1]); });
-    if (q.wing) { const w = q.wing; poly([w.a, w.b, w.ob, w.oa], "#6f5a45"); const c = P([(w.a[0] + w.b[0] + w.oa[0] + w.ob[0]) / 4, (w.a[1] + w.b[1] + w.oa[1] + w.ob[1]) / 4]); g.fillStyle = "#F1EDE2"; g.font = "bold 11px system-ui"; g.textAlign = "center"; g.fillText("Steampunk Wing", c[0], c[1] - 6); g.fillText("coming soon", c[0], c[1] + 8); }
+    if (q.wing && q.wing.kind === "steampunk") { const w = q.wing; poly([w.a, w.b, w.ob, w.oa], "#6f5a45"); const c = P([(w.a[0] + w.b[0] + w.oa[0] + w.ob[0]) / 4, (w.a[1] + w.b[1] + w.oa[1] + w.ob[1]) / 4]); g.fillStyle = "#F1EDE2"; g.font = "bold 11px system-ui"; g.textAlign = "center"; g.fillText("Steampunk Wing", c[0], c[1] - 6); g.fillText("coming soon", c[0], c[1] + 8); }
     const [cx, cz] = P(q.center); g.fillStyle = "#3A4A33"; g.font = "bold 18px Georgia, serif"; g.textAlign = "center"; g.fillText(q.C.label, cx, cz + 34); });
   L.fountains().forEach((f) => { const [x, y] = P([f.x, f.z]); g.beginPath(); g.arc(x, y, Math.max(5, f.r * s), 0, 7); g.fillStyle = "#8fc3d6"; g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 2; g.stroke(); });
   { const S = L.STAGE; poly([[S.x - S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z + S.d / 2], [S.x - S.w / 2, S.z + S.d / 2]], "#9a7653");
@@ -197,14 +210,27 @@ function drawMap() {
   { const r = L.roomOff(L.ESCALATOR), [x, y] = P(r.at(-1.2, L.GARDEN_DOORS.offset)); g.fillText("Garden", x, y); }
   { const E = L.entranceFrame(), d = L.ENTRANCE.doors.find((z) => z.grand), [x, y] = P([E.m[0] + E.al[0] * d.offset, E.m[1] + E.al[1] * d.offset]); g.fillStyle = "#c9a24a"; g.fillRect(x - d.grand.w * s / 2, y - 3, d.grand.w * s, 6); g.fillStyle = "#3A4A33"; g.fillText("Art gallery", x, y - 9); }
   { const E = L.entranceFrame(), o = L.ENTRANCE.doors.find((z) => z.key === "world").offset, [x, y] = P([E.m[0] + E.al[0] * o, E.m[1] + E.al[1] * o]); g.fillText("Doors", x, y - 9); }
+  { g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; const lab = (pt, t) => { const [x, y] = P(pt); g.fillText(t, x, y); };
+    g.font = "bold 13px system-ui"; lab(WG.F.at((WG.u0 + WG.u1) / 2, 0), "Wellness"); g.font = "bold 12px system-ui"; MX.bays.forEach((b) => lab(MX.F.at(27, b.vc), "Screen " + b.n)); lab(MX.F.at(17, -19), "Restrooms");
+    const cs = P([L.CAR_STAND.x, L.CAR_STAND.z]); g.fillStyle = "#c0392b"; g.fillRect(cs[0] - 7, cs[1] - 5, 14, 10); g.fillStyle = "#3A4A33"; g.font = "bold 12px system-ui"; g.fillText("Car", cs[0], cs[1] - 13); }
+  if (mall && mall.beacon) { const bc = mall.beacon, [x, y] = P([bc.x, bc.z]); g.strokeStyle = "#B8775A"; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 13, 0, 7); g.stroke(); }
   if (mall && mall.floor === "mall") { const st = mall.state(), [x, y] = P([st.x, st.z]); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.stroke();
     g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(st.yaw) * 22, y - Math.cos(st.yaw) * 22); g.lineWidth = 4; g.stroke(); g.fillStyle = "#1A1A18"; g.fillText("You", x, y - 18); }
 }
+const MAP_COL = { hub: "#e9e1cf", contractors: "#e3b870", retail: "#7fb3a6", food: "#b39cc9", fun: "#d98b7a", wellness: "#f0d3a1", restroom: "#9fc3d9" };
+{ const names = { hub: "Center court", contractors: (L.CIRCLES.find((c) => c.key === "contractors") || {}).label, retail: (L.CIRCLES.find((c) => c.key === "retail") || {}).label, food: (L.CIRCLES.find((c) => c.key === "food") || {}).label, fun: "Arcade, Multiplex, rooms", wellness: "Massage & Wellness", restroom: "Restrooms" };
+  $("map-legend").innerHTML = Object.keys(MAP_COL).map((k) => '<span><i style="background:' + MAP_COL[k] + '"></i>' + esc(names[k] || k) + "</span>").join(""); }
+// "Would you rather teleport than walk?" Walk: a marker over the place, which goes when you get there.
+let tpWant = null;
+function askTeleport(p) { if (!mall) return; tpWant = p; $("m-tp-to").textContent = p.label; $("p-map").hidden = true; $("m-tp").hidden = false; try { $("tp-go").focus(); } catch (e) {} }
+$("tp-go").onclick = () => { $("m-tp").hidden = true; if (mall && tpWant) mall.teleport(tpWant.key); tpWant = null; };
+$("tp-walk").onclick = () => { $("m-tp").hidden = true; if (mall && tpWant) mall.setBeacon(tpWant.key); tpWant = null; };
+$("tp-x").onclick = () => { $("m-tp").hidden = true; tpWant = null; };
 $("map-cv").addEventListener("click", (e) => {
   if (!mall || !mapXf || mall.floor !== "mall") return; const r = e.target.getBoundingClientRect(), k = e.target.width / r.width;
   const x = ((e.clientX - r.left) * k - mapXf.ox) / mapXf.s, z = ((e.clientY - r.top) * k - mapXf.oz) / mapXf.s;
   let best = null, bd = 4; mall.places.forEach((p) => { if (p.floor && p.floor !== "mall") return; const sp = p.spot; const c = sp ? [(sp.a[0] + sp.b[0] + sp.oa[0] + sp.ob[0]) / 4, (sp.a[1] + sp.b[1] + sp.oa[1] + sp.ob[1]) / 4] : [p.x, p.z]; const d = Math.hypot(c[0] - x, c[1] - z); if (d < bd) { bd = d; best = p; } });
-  if (best) { mall.teleport(best.key); drawMap(); }
+  if (best) askTeleport(best);
 });
 setInterval(() => { if (!$("p-map").hidden) drawMap(); }, 500);
 
@@ -261,8 +287,9 @@ $("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lyin
 
 // ---- Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs and in the garden. t1165u: no cutoff any more. ----
 function runUi(p) {
-  const zone = (p.floor === "up" || p.floor === "garden") && !p.falling && !p.autorun && p.runOK; // runOK is false on the escalator, lying down, on the train
-  $("run").hidden = !zone; $("run").setAttribute("aria-pressed", String(!!p.running));
+  // Dec 1 2026 (Bryan t1188u): running in the mall too (2.6x walk). Run toggles; Shift held runs on a keyboard.
+  const zone = (p.floor === "up" || p.floor === "garden" || p.floor === "mall") && !p.falling && !p.autorun && p.runOK; // runOK is false on the escalator, lying down, sitting, the train, the car
+  $("run").hidden = !zone; $("run").setAttribute("aria-pressed", String(!!(mall && mall.running)));
 }
 // Jump (Dec 1, t1170u): the button on phones (space bar on a keyboard). pointerdown so it works while the stick is held.
 $("jump").addEventListener("pointerdown", (e) => { e.preventDefault(); if (mall) mall.jump(); });
@@ -390,3 +417,54 @@ $("arcade-ov-f").addEventListener("load", () => { const f = $("arcade-ov-f");
   try { const d = f.contentDocument; if (d && d.head && f.src !== "about:blank") { const st = d.createElement("style"); st.textContent = ".desks-bar{display:none!important}"; d.head.appendChild(st); } } catch (e) {} // the game page's own "Back to the Desks" bar would leave the mall from inside the frame
   try { if (!$("arcade-ov").hidden) f.contentWindow.focus(); } catch (e) {} });
 window.__mallArcade = { openGame, closeGame }; // local preview / screenshots only
+
+// ===================== Dec 1 2026 NEM build (Bryan t1188u-t1211u) =====================
+// ---- the car: Get out, Cruise the loop ----
+function carUi(on) { document.body.classList.toggle("in-car", !!on); $("hud-car").hidden = !on; $("car-cruise").setAttribute("aria-pressed", "false"); $("car-cruise").textContent = "Cruise the loop"; }
+$("car-out").onclick = () => { if (mall) mall.carOut(); };
+$("car-cruise").onclick = () => { if (!mall) return; const on = mall.cruise(!mall.car.cruise); $("car-cruise").setAttribute("aria-pressed", String(on)); $("car-cruise").textContent = on ? "Stop cruising" : "Cruise the loop"; };
+setInterval(() => { if (mall && mall.car.on && !mall.car.cruise && $("car-cruise").getAttribute("aria-pressed") === "true") { $("car-cruise").setAttribute("aria-pressed", "false"); $("car-cruise").textContent = "Cruise the loop"; } }, 500);
+
+// ---- the Multiplex: sit down at a screen, what is playing opens over the mall (radio pauses, like the Arcade) ----
+var theaterRows = [], theaterHeld = null, theaterTimer = null;
+function openTheater(o) {
+  if (!mall || !TH) return; const n = o.screen; menuOpen(false); radioOpen(false); panels.forEach((id) => { $(id).hidden = true; });
+  const nn = TH.nowNext(theaterRows, n, Date.now()), stage = $("theater-stage"); stage.innerHTML = ""; $("theater-ov-h").textContent = "Screen " + n;
+  if (nn.now) { const r = nn.now.row, k = TH.parse(r.url); $("theater-ov-h").textContent = "Screen " + n + " \u00b7 " + r.title;
+    const on = [...document.querySelectorAll("#p-listen audio")].find((a) => !a.paused); if (on) { theaterHeld = on; on.pause(); }
+    if (k.kind === "video") { const v = document.createElement("video"); v.src = k.src; v.controls = true; v.autoplay = true; v.playsInline = true; v.addEventListener("loadedmetadata", () => { try { if (nn.now.offset && isFinite(v.duration) && nn.now.offset < v.duration) v.currentTime = nn.now.offset; } catch (e) {} }); stage.appendChild(v); }
+    else if (k.kind !== "bad") { const f = document.createElement("iframe"); f.src = k.embed(nn.now.offset); f.title = r.title; f.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture"; f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin"; stage.appendChild(f); }
+    else stage.innerHTML = '<div class="empty"><b>This link can\'t play here</b>Bryan can fix it in Office Admin.</div>';
+  } else stage.innerHTML = '<div class="empty"><b>Nothing is playing on Screen ' + n + " right now</b>" + (nn.next ? "Next: " + esc(nn.next.row.title) + " at " + esc(TH.fmt(nn.next.start)) : "Nothing scheduled yet. Check the board in the lobby.") + "</div>";
+  mall.setPaused(true); $("theater-ov").hidden = false; try { $("theater-ov-x").focus(); } catch (e) {}
+  clearTimeout(theaterTimer); if (nn.now) theaterTimer = setTimeout(() => { if (!$("theater-ov").hidden) openTheater(o); }, Math.max(5000, nn.now.end - Date.now() + 500)); // the next showing takes over when this one ends
+  window.__mallTheaterOpen = { screen: n, kind: nn.now ? TH.parse(nn.now.row.url).kind : null, offset: nn.now ? nn.now.offset : null }; // local preview / screenshots only
+}
+function closeTheater() { clearTimeout(theaterTimer); $("theater-stage").innerHTML = ""; $("theater-ov").hidden = true; if (mall) { mall.setPaused(false); mall.getUp(); }
+  const a = theaterHeld; theaterHeld = null; if (a) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } }
+$("theater-ov-x").onclick = closeTheater;
+
+// ---- Leave a message (every shop and booth). Honeypot + time check here; the database rate-limits too. ----
+var leadFor = null, leadOpenedAt = 0;
+function openLead(o) {
+  if (!LEADS) return; leadFor = o; leadOpenedAt = Date.now(); const sp = spots.find((z) => z.id === o.spot);
+  $("m-lead-h").textContent = "Leave a message: " + (o.label || LEADS.spotLabel(o.spot));
+  $("lead-to").textContent = (sp && sp.owner) || o.owner ? "It goes to the people in this spot." : "Nobody is in this spot yet, so it goes to the mall office.";
+  ["lead-name", "lead-email", "lead-phone", "lead-msg", "lead-website"].forEach((id) => { $(id).value = ""; }); $("lead-err").textContent = ""; $("lead-send").disabled = false; $("lead-send").textContent = "Send";
+  if (mall) mall.setPaused(true); $("m-lead").hidden = false; try { $("lead-name").focus(); } catch (e) {}
+}
+function closeLead() { $("m-lead").hidden = true; leadFor = null; if (mall && $("theater-ov").hidden && $("arcade-ov").hidden) mall.setPaused(false); }
+$("lead-x").onclick = closeLead;
+$("lead-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); if (!leadFor || !LEADS) return; const btn = $("lead-send"); $("lead-err").textContent = ""; btn.disabled = true; btn.textContent = "Sending\u2026";
+  try { await LEADS.api.send({ spot: leadFor.spot, name: $("lead-name").value, email: $("lead-email").value, phone: $("lead-phone").value, message: $("lead-msg").value, website: $("lead-website").value, elapsed: Date.now() - leadOpenedAt });
+    btn.textContent = "Sent"; $("lead-err").textContent = ""; $("lead-to").textContent = "Thanks. Your message was sent."; const tok = leadOpenedAt; setTimeout(() => { if (leadOpenedAt === tok) closeLead(); }, 1400);
+  } catch (err) { btn.disabled = false; btn.textContent = "Send"; $("lead-err").textContent = /rate|too many/i.test(String(err.message)) ? "Too many messages from here. Please try again a little later." : String(err.message || "That didn't send. Please try again."); }
+});
+
+// ---- the restroom signs: look, then download a PNG for your own bathroom ----
+var signOpen = null;
+function openSign(sg) { signOpen = sg; drawSign($("sign-cv").getContext("2d"), 900, 600, sg); $("m-sign").hidden = false; }
+$("sign-dl").onclick = () => { if (signOpen) downloadSign(signOpen); };
+$("sign-x").onclick = () => { $("m-sign").hidden = true; };
+window.__mallNem = { openLead, openTheater, closeTheater, openSign, askTeleport, get theaterRows() { return theaterRows; } }; // local preview / screenshots only
