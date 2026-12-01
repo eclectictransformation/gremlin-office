@@ -8,7 +8,8 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 const ryFace = (nx, nz) => Math.atan2(nx, nz); // turns a group so its +z points along (nx, nz)
 
 export function startMall(root, opts) {
-  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {}, onSit = () => {}, onFall = () => {}, onTrain = () => {}, onTrainShop = () => {} } = opts;
+  const { spots = [], shopLook = () => null, officeOpen = false, walkers = () => [], onActions = () => {}, onPlace = () => {}, onFloor = () => {}, onRide = () => {}, onSit = () => {}, onFall = () => {}, onTrain = () => {}, onTrainShop = () => {},
+    onLand = () => {}, onBoost = () => {}, onFountain = () => {}, onPortal = (href) => { location.href = href; } } = opts;
   root.innerHTML = ""; root.classList.add("mall3d");
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!opts.demo });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -17,9 +18,10 @@ export function startMall(root, opts) {
   const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 7000); cam.rotation.order = "YXZ";
 
   // ================= downstairs: the mall =================
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#dcd6c6"); scene.fog = new THREE.Fog("#dcd6c6", 45, 140); // pushed back (was 18, 55) so the far shopfronts show from the hub
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#dcd6c6"); scene.fog = new THREE.Fog("#dcd6c6", 80, 230); // t1165u: pushed back again for the bigger mall (was 45, 140)
   scene.add(new THREE.HemisphereLight("#fff6e6", "#7d8a6e", 1.25)); { const s = new THREE.DirectionalLight("#fff1d6", 1.1); s.position.set(6, 10, 4); scene.add(s); } scene.add(new THREE.AmbientLight("#ffffff", 0.25));
   const K = makeKit(scene), { box, plane, wallSeg, floorPoly, lightPanel, door } = K;
+  const loader = new THREE.TextureLoader(); loader.setCrossOrigin("anonymous"); // (was used below but never made)
   const W = L.buildWalk(R), geoms = W.geoms;
   const actions = []; // {x,z,r,label,run,floor}
   const places = [];  // list + map: {key,label,group,x,z,yaw,floor?}
@@ -30,31 +32,69 @@ export function startMall(root, opts) {
   // floors (office colours) + the gallery's sage rug in the middle of each circle
   floorPoly(L.hubPoly(), FLOOR.gallery);
   const rug = (x, z, r) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 48), K.mat(PAL.sage)); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.005, z); scene.add(m); };
-  rug(0, 0, 3.2);
-  // vaulted ceiling at 20 ft (kit3d H): flat at H, with a shallow dome over the hub and over each circle
-  const ceilY = K.vaultCeiling(-80, 80, -90, 60, [{ x: 0, z: 0, r: 8.7, h: 2.4 }, ...L.CIRCLES.map(L.circleGeom).map((g) => ({ x: g.center[0], z: g.center[1], r: 11.2, h: 2.2 }))]);
+  // vaulted ceiling at 20 ft (kit3d H): flat at H, with a dome over the hub and over each circle (t1165u: bigger)
+  const ceilY = K.vaultCeiling(-110, 110, -120, 80, [{ x: 0, z: 0, r: 18.6, h: 4.2 }, ...L.CIRCLES.map(L.circleGeom).map((g) => ({ x: g.center[0], z: g.center[1], r: 14, h: 3.0 }))]);
   // hub walls
   const hp = L.hubPoly();
   for (let i = 0; i < 6; i++) {
-    const a = hp[i], b = hp[(i + 1) % 6], Lh = segLen(a, b), ang = i * 60, gaps = [];
+    const a = hp[i], b = hp[(i + 1) % 6], Lh = segLen(a, b), ang = i * 60, gaps = [], u = [(b[0] - a[0]) / Lh, (b[1] - a[1]) / Lh];
+    const at = (R) => { const r = L.roomOff(R); return Lh / 2 + (R.offset || 0) * (r.side[0] * u[0] + r.side[1] * u[1]); }; // metres from a
     const C = L.CIRCLES.find((c) => c.angle === ang);
     if (C) gaps.push({ c: Lh / 2, w: C.corridorW, top: H }); // the ways into the circles: wide and open to the ceiling
-    if (ang === L.ARCADE.angle) gaps.push({ c: Lh / 2, w: L.ARCADE.opening });
-    if (ang === L.ESCALATOR.angle) gaps.push({ c: Lh / 2, w: L.ESCALATOR.opening });
+    L.BIG_ROOMS.filter((R) => R.angle === ang).forEach((R) => gaps.push({ c: at(R), w: R.opening, top: R.top })); // the giant doorways
+    if (ang === L.ESCALATOR.angle) gaps.push({ c: at(L.ESCALATOR), w: L.ESCALATOR.opening });
+    if (ang === L.ENTRANCE.angle) L.ENTRANCE.doors.filter((d) => d.grand).forEach((d) => gaps.push({ c: Lh / 2 + d.offset, w: d.grand.w, top: d.grand.top }));
     wallSeg(a[0], a[1], b[0], b[1], gaps);
   }
-  for (let x = -4; x <= 4; x += 4) for (let z = -4; z <= 4; z += 4) lightPanel(x, z, 1.4, 0.7, 0, ceilY(x, z));
+  for (let x = -15; x <= 15; x += 7.5) for (let z = -15; z <= 15; z += 7.5) if (Math.hypot(x, z) > 6 && Math.hypot(x, z) < 19) lightPanel(x, z, 1.4, 0.7, 0, ceilY(x, z));
+
+  // ---- the giant doorways (t1165u) and the grand art gallery doorway: columns, a lintel, an arch, a big name plate ----
+  const gold = K.mat("#c9a24a", { metalness: 0.55, roughness: 0.35 }), stone = K.mat("#efe9db", { roughness: 0.7 }), deep = K.mat(PAL.moss);
+  function bigNamePlate(text) { return canvasTex(1024, 220, (c, w, h) => { c.fillStyle = PAL.moss; c.fillRect(0, 0, w, h); c.strokeStyle = "#f3d98b"; c.lineWidth = 10; c.strokeRect(10, 10, w - 20, h - 20);
+    let fs = 120; c.font = `bold ${fs}px Georgia, serif`; while (c.measureText(text).width > w - 90) { fs -= 4; c.font = `bold ${fs}px Georgia, serif`; }
+    c.fillStyle = PAL.paper; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(text, w / 2, h / 2 + 6); }); }
+  // p: middle of the opening on the wall, n: unit vector into the hub (the side you see it from), w: opening width, top: opening height
+  function grandFrame(p, n, w, top, label, fancy) {
+    const g = new THREE.Group(); g.position.set(p[0] + n[0] * 0.08, 0, p[1] + n[1] * 0.08); g.rotation.y = ryFace(n[0], n[1]); scene.add(g);
+    const colR = fancy ? 0.34 : 0.28, colH = top - 0.25;
+    [-1, 1].forEach((k) => { const x = k * (w / 2 + colR * 0.6);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(colR, colR * 1.08, colH, 24), stone); col.position.set(x, colH / 2 + 0.25, 0.1); g.add(col);
+      K.box(x, 0.125, 0.1, colR * 2.6, 0.25, colR * 2.6, gold, g); K.box(x, colH + 0.33, 0.1, colR * 2.7, 0.18, colR * 2.7, gold, g); });
+    K.box(0, top + 0.18, 0.1, w + colR * 4.2, 0.36, 0.5, stone, g); K.box(0, top + 0.02, 0.36, w + colR * 4.2, 0.06, 0.06, gold, g);
+    if (fancy) { // an arch over the lintel with a keystone, and a soft glow inside it
+      const ar = Math.min(w / 2 + 0.2, (H - top - 0.4)); if (ar > 0.3) { const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2 + 0.1, 0.16, 10, 48, Math.PI), gold); arch.scale.set(1, (H - top - 0.45) / (w / 2 + 0.1), 1); arch.position.set(0, top + 0.36, 0.1); g.add(arch);
+        const fan = new THREE.Mesh(new THREE.CircleGeometry(w / 2, 48, 0, Math.PI), new THREE.MeshBasicMaterial({ color: "#f3d98b", transparent: true, opacity: 0.35, toneMapped: false })); fan.scale.set(1, (H - top - 0.55) / (w / 2), 1); fan.position.set(0, top + 0.36, 0.06); g.add(fan);
+        K.box(0, H - 0.2, 0.12, 0.4, 0.45, 0.3, gold, g); } }
+    plane(bigNamePlate(label), Math.min(w + 0.6, 5.2), Math.min(w + 0.6, 5.2) * 220 / 1024, 0, top + (fancy ? -0.55 : 0.75), fancy ? 0.4 : 0.38, 0, g);
+    return g;
+  }
   // entrance face: four doors (Back to the Desks, Gremlin World, Art gallery, Employee office)
+  let galleryDoor = null;
   {
-    const f = L.hubFace(L.ENTRANCE.angle), m = lerp(f[0], f[1], 0.5), al = [(f[1][0] - f[0][0]) / segLen(...f), (f[1][1] - f[0][1]) / segLen(...f)], inward = [-m[0] / Math.hypot(...m), -m[1] / Math.hypot(...m)];
+    const E = L.entranceFrame(), m = E.m, al = E.al, inward = E.inward;
     L.ENTRANCE.doors.forEach((d) => {
       const p = [m[0] + al[0] * d.offset, m[1] + al[1] * d.offset];
+      if (d.grand) { // the art gallery: a grand doorway you walk right into. Behind it, a short warm-lit way in.
+        const G = d.grand, out = [-inward[0], -inward[1]], v = (u, s) => [p[0] + out[0] * u + al[0] * s, p[1] + out[1] * u + al[1] * s];
+        grandFrame(p, inward, G.w, G.top, d.label, true);
+        const fl = [v(0, -G.w / 2), v(0, G.w / 2), v(G.d, G.w / 2), v(G.d, -G.w / 2)]; floorPoly(fl, FLOOR.room);
+        wallSeg(...fl[0], ...fl[3]); wallSeg(...fl[1], ...fl[2]);
+        const back = new THREE.Group(); const bp = v(G.d - 0.05, 0); back.position.set(bp[0], 0, bp[1]); back.rotation.y = ryFace(inward[0], inward[1]); scene.add(back);
+        const glow = canvasTex(256, 512, (c, w, h) => { const gr = c.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, "#fff6dc"); gr.addColorStop(0.55, "#f3d98b"); gr.addColorStop(1, "#e9b86a"); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
+        const gm = new THREE.Mesh(new THREE.PlaneGeometry(G.w, H), new THREE.MeshBasicMaterial({ map: glow, toneMapped: false })); gm.position.set(0, H / 2, 0); back.add(gm);
+        const lt = new THREE.PointLight("#ffe2a8", 6, 14, 1.6); lt.position.set(p[0] + inward[0] * 1.2, 3.4, p[1] + inward[1] * 1.2); scene.add(lt);
+        const at = [p[0] + inward[0] * 2.2, p[1] + inward[1] * 2.2];
+        places.push({ key: "door-gallery", label: d.label, group: "Ways out", x: at[0], z: at[1], yaw: yawTo(-inward[0], -inward[1]) });
+        actions.push({ x: at[0], z: at[1], r: 3.2, floor: "mall", label: "Go into the art gallery", run: () => onPortal(d.href) });
+        galleryDoor = { href: d.href, poly: W.areas.find((a) => a.name === "gallery-door").poly };
+        return;
+      }
       const locked = d.key === "office" && !officeOpen;
       const sub = d.key === "office" ? (officeOpen ? "Door open" : "Door closed") : null;
       door(p[0] + inward[0] * 0.07, p[1] + inward[1] * 0.07, ryFace(...inward), locked, d.label, sub);
       const at = [p[0] + inward[0] * 1.6, p[1] + inward[1] * 1.6];
       places.push({ key: "door-" + d.key, label: d.label + (d.key === "office" ? (officeOpen ? "" : " (closed)") : ""), group: "Ways out", x: at[0], z: at[1], yaw: yawTo(-inward[0], -inward[1]) });
-      actions.push({ x: at[0], z: at[1], r: 1.8, floor: "mall", label: d.key === "office" ? (officeOpen ? "Go into the employee office" : "The door to the employee office is closed") : d.key === "world" ? "Enter Gremlin World" : d.key === "gallery" ? "Go into the art gallery" : "Back to the Desks",
+      actions.push({ x: at[0], z: at[1], r: 1.8, floor: "mall", label: d.key === "office" ? (officeOpen ? "Go into the employee office" : "The door to the employee office is closed") : d.key === "world" ? "Enter Gremlin World" : "Back to the Desks",
         run: () => { if (d.key === "office") { if (officeOpen && opts.officeHref) location.href = opts.officeHref; } else location.href = d.href; }, disabled: locked });
     });
   }
@@ -81,11 +121,21 @@ export function startMall(root, opts) {
   }
   geoms.forEach((g) => {
     const C = g.C, c = g.corr;
-    floorPoly(g.inner, FLOOR.gallery); rug(g.center[0], g.center[1], 3.2);
+    floorPoly(g.inner, FLOOR.gallery); // (the rug in the middle is now a fountain, t1165u)
     floorPoly([c.hubL, c.hubR, c.entR, c.entL], FLOOR.hall);
     wallSeg(c.hubL[0], c.hubL[1], c.entL[0], c.entL[1]); wallSeg(c.hubR[0], c.hubR[1], c.entR[0], c.entR[1]);
     // (the Contractors / Retail / Food name plates over the ways in are gone: Bryan, Nov 30 2026)
-    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; const lx = g.center[0] + Math.cos(a) * 6.5, lz = g.center[1] + Math.sin(a) * 6.5; lightPanel(lx, lz, 1.4, 0.7, -a, ceilY(lx, lz)); } lightPanel(g.center[0], g.center[1], 1.4, 0.7, 0, ceilY(g.center[0], g.center[1]));
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; const lx = g.center[0] + Math.cos(a) * 8.5, lz = g.center[1] + Math.sin(a) * 8.5; lightPanel(lx, lz, 1.4, 0.7, -a, ceilY(lx, lz)); }
+    if (g.wing) { // the Steampunk Wing, coming soon (Bryan t1165u): a wide opening straight across from the way in, its gate down
+      const s = g.wing, La = segLen(s.a, s.b), ow = Math.min(6.4, La - 0.8);
+      wallSeg(s.a[0], s.a[1], s.b[0], s.b[1], [{ c: La / 2, w: ow, top: 4.4 }]); wallSeg(s.a[0], s.a[1], s.oa[0], s.oa[1]); wallSeg(s.oa[0], s.oa[1], s.ob[0], s.ob[1]);
+      floorPoly([s.a, s.b, s.ob, s.oa], FLOOR.room);
+      const gate = new THREE.Group(); gate.position.set(s.mid[0] + s.inward[0] * 0.07, 0, s.mid[1] + s.inward[1] * 0.07); gate.rotation.y = ryFace(s.inward[0], s.inward[1]); scene.add(gate);
+      box(0, 2.2, 0, ow, 4.4, 0.04, gateM, gate); box(0, 4.45, 0.02, ow + 0.1, 0.22, 0.24, K.mat(PAL.ink), gate); box(0, 0.05, 0.03, ow, 0.1, 0.06, K.mat(PAL.forest), gate);
+      plane(comingSoonTex(["Steampunk Wing", "coming soon"]), 3.4, 2.06, 0, 2.3, 0.035, 0, gate);
+      places.push({ key: "steampunk-wing", label: "Steampunk Wing, coming soon", group: C.label, x: s.front[0], z: s.front[1], yaw: yawTo(-s.inward[0], -s.inward[1]) });
+      actions.push({ x: s.mid[0], z: s.mid[1], r: 4, floor: "mall", label: "Steampunk Wing, coming soon", info: true });
+    }
     g.shops.forEach((s, i) => {
       const k = i + 1, La = segLen(s.a, s.b);
       wallSeg(s.a[0], s.a[1], s.b[0], s.b[1], [{ c: La / 2, w: L.OPENING }]);   // shop front with its opening
@@ -123,17 +173,36 @@ export function startMall(root, opts) {
     lightPanel(...r.at(R0.d / 2, 0), 1.2, 0.6);
     return r;
   }
-  // Arcade: doors to the games that already exist. No cabinets or new games.
-  { const r = sideRoom(L.ARCADE, "arcade", "Arcade");
-    const spots3 = [[L.ARCADE.d - 0.07, -2.6, [-1, 0]], [L.ARCADE.d - 0.07, 0, [-1, 0]], [L.ARCADE.d - 0.07, 2.6, [-1, 0]]];
-    L.ARCADE_LINKS.forEach((lk, i) => {
-      const [u, v] = spots3[i], p = r.at(u, v), n = [-r.out[0], -r.out[1]];
-      door(p[0], p[1], ryFace(...n), false, lk.label, null);
-      const at = r.at(u - 1.6, v);
-      actions.push({ x: at[0], z: at[1], r: 1.3, floor: "mall", label: "Open " + lk.label, run: () => { location.href = lk.href; } });
-    });
-    const at = r.at(2.2, 0); places.push({ key: "arcade", label: "Arcade", group: "Mall", x: at[0], z: at[1], yaw: yawTo(r.out[0], r.out[1]) });
-  }
+  // ---- the three giant doorways and their rooms (t1165u). Name labels only: Movie theater, Arcade, Library. ----
+  // Arcade: doors to the games that already exist (now with Gremlin Bowling). Movie theater and Library: coming soon.
+  const roomSolids = [];
+  L.BIG_ROOMS.forEach((R0) => {
+    const r = L.roomOff(R0), p = r.poly, n = [-r.out[0], -r.out[1]];
+    floorPoly(p, R0.key === "theater" ? "#4a3b30" : FLOOR.room); wallSeg(p[0][0], p[0][1], p[3][0], p[3][1]); wallSeg(p[1][0], p[1][1], p[2][0], p[2][1]); wallSeg(p[3][0], p[3][1], p[2][0], p[2][1]);
+    grandFrame(r.mid, n, R0.opening, R0.top, R0.label, false);
+    for (let u = 2.5; u < R0.d; u += 3.5) lightPanel(...r.at(u, 0), 1.4, 0.7, -Math.atan2(r.out[1], r.out[0]));
+    const back = new THREE.Group(); const bp = r.at(R0.d - 0.08, 0); back.position.set(bp[0], 0, bp[1]); back.rotation.y = ryFace(n[0], n[1]); scene.add(back);
+    if (R0.key === "arcade") {
+      const vs = [-3.3, -1.1, 1.1, 3.3];
+      L.ARCADE_LINKS.forEach((lk, i) => { const v = vs[i], q = r.at(R0.d - 0.07, v);
+        door(q[0], q[1], ryFace(...n), false, lk.label, null);
+        const at = r.at(R0.d - 1.6, v);
+        actions.push({ x: at[0], z: at[1], r: 1.1, floor: "mall", label: "Open " + lk.label, run: () => { location.href = lk.href; } }); });
+    } else {
+      if (R0.key === "theater") { // a blank screen and rows of seats (the bench style), nothing playing
+        box(0, 3.1, 0.05, 7.2, 3.6, 0.1, K.mat(PAL.ink), back); box(0, 3.1, 0.11, 6.8, 3.3, 0.02, K.mat("#0b0d0b", { roughness: 0.3 }), back);
+        [4.5, 6.2, 7.9].forEach((u) => [-2.4, 2.4].forEach((v) => { const a = r.at(u, v), seat = box(a[0], 0.45, a[1], 3.4, 0.07, 0.45, K.mat(PAL.clay)); seat.rotation.y = -Math.atan2(r.out[1], r.out[0]) + Math.PI / 2;
+          const bk = r.at(u - 0.2, v), b2 = box(bk[0], 0.8, bk[1], 3.4, 0.4, 0.05, K.mat(PAL.clay)); b2.rotation.y = seat.rotation.y; roomSolids.push({ R: R0, u, v, hu: 0.35, hv: 1.75 }); }));
+      } else { // library: plain shelves along both side walls (no titles, no books invented)
+        [-1, 1].forEach((k) => { for (let u = 2.2; u < R0.d - 1.2; u += 2.3) { const a = r.at(u, k * (R0.w / 2 - 0.35)), sh = box(a[0], 1.4, a[1], 2.0, 2.8, 0.5, K.mat(PAL.wood)); sh.rotation.y = -Math.atan2(r.out[1], r.out[0]);
+          for (let y = 0.45; y < 2.8; y += 0.6) { const s2 = box(a[0] - n[0] * 0, y, a[1], 2.02, 0.05, 0.52, K.mat(PAL.oak)); s2.rotation.y = sh.rotation.y; }
+          roomSolids.push({ R: R0, u, v: k * (R0.w / 2 - 0.35), hu: 1.0, hv: 0.3 }); } });
+      }
+      plane(comingSoonTex([R0.label, "coming soon"]), 3.0, 1.82, 0, R0.key === "theater" ? 5.6 : 2.4, 0.14, 0, back);
+    }
+    const at = r.at(2.2, 0); places.push({ key: R0.key, label: R0.label, group: "Mall", x: at[0], z: at[1], yaw: yawTo(r.out[0], r.out[1]) });
+  });
+  const roomSolid = (x, z) => roomSolids.some((s) => { const r = L.roomOff(s.R), dx = x - r.mid[0], dz = z - r.mid[1], u = dx * r.out[0] + dz * r.out[1], v = dx * r.side[0] + dz * r.side[1]; return Math.abs(u - s.u) < s.hu + R && Math.abs(v - s.v) < s.hv + R; });
   // Escalator up (Bryan t1047u): solid (you can't walk through the steps or the sides), and walking onto the
   // bottom carries you up the actual steps. The steps and rails pulse gently, with a "radio upstairs" sign by them.
   const esc = sideRoom(L.ESCALATOR, "escalator", "Escalator");
@@ -181,7 +250,60 @@ export function startMall(root, opts) {
   const benchSolid = (x, z) => L.BENCHES.some((b) => x > b.x0 - R && x < b.x1 + R && Math.abs(z - b.z) < 0.25 + R);
   const stageSolid = (x, z) => Math.abs(x - ST.x) < ST.w / 2 + R && z > stZ0 - R && z < stZ1 + R;
   // anyone can sit, any time: no seat count, no "full"
-  actions.push({ x: 0, z: 1.9, r: 4.6, floor: "mall", label: "Sit down", sit: true, run: () => sit() });
+  actions.push({ x: 0, z: ST.z + 4.9, r: 4.6, floor: "mall", label: "Sit down", sit: true, run: () => sit() });
+
+  // ================= fountains (t1165u): the big one in the middle, one in each circle. Sit at one and look up. =================
+  // Over each fountain, a ceiling panel for investors' content (rotates; empty = plain ceiling, the panel isn't shown).
+  const FOUNT = L.fountains(), waterM = new THREE.MeshStandardMaterial({ color: "#8fc3d6", roughness: 0.15, metalness: 0.1, emissive: "#5f9db4", emissiveIntensity: 0.25, transparent: true, opacity: 0.92 });
+  const rimM = K.mat("#e6dfcf", { roughness: 0.6 }), jets = [];
+  FOUNT.forEach((f) => {
+    const g = new THREE.Group(); g.position.set(f.x, 0, f.z); scene.add(g);
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(f.r, f.r + 0.08, 0.55, 64, 1, true), rimM); wall.position.y = 0.275; g.add(wall);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(f.r, 0.16, 10, 72), rimM); rim.rotation.x = Math.PI / 2; rim.position.y = 0.56; g.add(rim);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(f.r - 0.05, 64), waterM); water.rotation.x = -Math.PI / 2; water.position.y = 0.42; g.add(water);
+    const tiers = f.big ? [[1.6, 1.3], [1.0, 2.2], [0.5, 2.95]] : [[0.9, 1.1], [0.45, 1.7]];
+    tiers.forEach(([tr, ty], i) => { const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.14 + i * 0.02, 0.22 + i * 0.03, ty, 16), rimM); ped.position.y = ty / 2; g.add(ped);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr * 0.55, 0.22, 40), rimM); bowl.position.y = ty; g.add(bowl);
+      const wt = new THREE.Mesh(new THREE.CircleGeometry(tr - 0.06, 40), waterM); wt.rotation.x = -Math.PI / 2; wt.position.y = ty + 0.115; g.add(wt); });
+    // water: little drops that rise from the top and fall back in (one Points object per fountain)
+    const top = tiers[tiers.length - 1][1] + 0.15, NP = f.big ? 700 : 260, pos3 = new Float32Array(NP * 3), seed = [];
+    for (let i = 0; i < NP; i++) seed.push({ a: Math.random() * Math.PI * 2, s: 0.4 + Math.random() * (f.big ? 1.3 : 0.7), up: 1.6 + Math.random() * (f.big ? 2.2 : 1.4), ph: Math.random() });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos3, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: "#e8f6fb", size: f.big ? 0.07 : 0.06, transparent: true, opacity: 0.85, depthWrite: false })); g.add(pts);
+    jets.push({ f, top, seed, pos3, geo, base: 0.42 });
+    // the ceiling panel over it (investors' content; hidden while there is none)
+    const cy = ceilY(f.x, f.z), pw = f.big ? 7.2 : 4.6, ph = pw * 9 / 16;
+    const pg = new THREE.Group(); pg.position.set(f.x, cy - (f.big ? 0.9 : 0.6), f.z); pg.visible = false; scene.add(pg);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.3, 0.08, ph + 0.3), gold); pg.add(frame);
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false })); pic.rotation.x = Math.PI / 2; pic.position.y = -0.045; pg.add(pic);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => box(f.x + a * pw / 2.4, (cy + pg.position.y) / 2 + 0.1, f.z + b * ph / 2.4, 0.03, cy - pg.position.y, 0.03, K.mat(PAL.ink)));
+    f.panel = { g: pg, pic, y: pg.position.y, w: pw, h: ph };
+    actions.push({ x: f.x, z: f.z, r: f.r + 2.8, floor: "mall", label: "Sit at the fountain", sit: true, run: () => sitFountain(f) });
+    places.push({ key: "fountain-" + f.key, label: f.label, group: f.big ? "Mall" : L.CIRCLES.find((c) => c.key === f.key).label, x: f.x, z: f.z + f.r + (f.big ? 2.2 : 1.8), yaw: 0, fountain: f.key });
+  });
+  // fix up the circle fountain places: stand just in front of it, toward the way in
+  places.filter((p) => p.fountain && p.fountain !== "hub").forEach((p) => { const g = geoms.find((q) => q.C.key === p.fountain), d = g.out, f = FOUNT.find((q) => q.key === p.fountain); p.x = f.x - d[0] * (f.r + 2); p.z = f.z - d[1] * (f.r + 2); p.yaw = yawTo(d[0], d[1]); });
+  const fountainSolid = (x, z) => FOUNT.some((f) => Math.hypot(x - f.x, z - f.z) < f.r + 0.2 + R);
+  function stepJets(now) {
+    const t = now / 1000;
+    jets.forEach((j) => { for (let i = 0; i < j.seed.length; i++) { const s = j.seed[i], T = 1.25, k = ((t / T + s.ph) % 1), dist = s.s * k * (j.f.big ? 1.7 : 1.4);
+      j.pos3[i * 3] = Math.cos(s.a) * dist; j.pos3[i * 3 + 1] = Math.max(j.base, j.top + s.up * k - 4.6 * k * k * (j.f.big ? 1.25 : 1)); j.pos3[i * 3 + 2] = Math.sin(s.a) * dist; }
+      j.geo.attributes.position.needsUpdate = true; });
+  }
+  // investor ceiling content: up to 3 investors, rotating every 8 s; each fountain is one step ahead of the last
+  let ceil = { list: [], tex: [], i: 0, t: 0 };
+  function setCeiling(list) {
+    ceil = { list: (list || []).slice(0, 3), tex: [], i: 0, t: 0 };
+    ceil.list.forEach((it, k) => { if (!it || !it.src) return; loader.load(it.src, (tx) => { tx.colorSpace = THREE.SRGBColorSpace; ceil.tex[k] = { tx, a: (tx.image.width || 16) / (tx.image.height || 9) }; showCeiling(); }); });
+    showCeiling();
+  }
+  function showCeiling() {
+    const n = ceil.list.length;
+    FOUNT.forEach((f, fi) => { const P = f.panel; if (!n) { P.g.visible = false; return; }
+      const k = (ceil.i + fi) % n, T = ceil.tex[k]; if (!T) { P.g.visible = false; return; }
+      P.pic.material.map = T.tx; P.pic.material.needsUpdate = true; P.g.visible = true;
+      const a = T.a, w = a >= 16 / 9 ? P.w : P.h * a, h = a >= 16 / 9 ? P.w / a : P.h; P.pic.scale.set(w / P.w, h / P.h, 1); });
+  }
 
   // ================= garden doors: left of the escalator as you face it from the middle of the mall =================
   { const r = L.roomOff(L.ESCALATOR), inward = [-r.out[0], -r.out[1]], o = L.GARDEN_DOORS.offset;
@@ -253,7 +375,19 @@ export function startMall(root, opts) {
     [500, "Okay, you're dedicated or you're retarded."],
   ];
   RINGS.forEach(([r, t]) => ringBand(r, t));
-  ringBand(DISC - 4, "Jump. See what happens."); // along the whole edge
+  // t1165u: the last barrier, 30 m in from the edge, says "Jump, see what happens." Past it the radio stops (wind only),
+  // and a boost pad waits between it and the edge, right in front of you.
+  const BARRIER = DISC - 30, PAD_R = DISC - 12, HELP_AT = 1000, HELP_TO = 1200;
+  ringBand(BARRIER, "Jump, see what happens.");
+  const pad = new THREE.Group(); up.add(pad);
+  const padTex = [0, 1].map((k) => canvasTex(256, 384, (c, w, h) => { c.fillStyle = k ? "#f5c518" : "#111111"; c.fillRect(0, 0, w, h);
+    c.fillStyle = k ? "#111111" : "#f5c518"; for (let i = 0; i < 3; i++) { const y = 40 + i * 115; c.beginPath(); c.moveTo(w / 2, y); c.lineTo(w - 28, y + 80); c.lineTo(w - 72, y + 80); c.lineTo(w / 2, y + 36); c.lineTo(72, y + 80); c.lineTo(28, y + 80); c.closePath(); c.fill(); }
+    c.strokeStyle = k ? "#111111" : "#f5c518"; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, h - 12); }));
+  const padM = new THREE.MeshBasicMaterial({ map: padTex[0], toneMapped: false });
+  { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.1), padM); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; pad.add(m);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.08, 5.4), new THREE.MeshStandardMaterial({ color: "#2b2f2a", roughness: 0.8 })); base.position.y = 0.02; pad.add(base); }
+  function placePad(a) { pad.position.set(Math.sin(a) * PAD_R, 0, Math.cos(a) * PAD_R); pad.rotation.y = a + Math.PI; }
+  placePad(0);
   // ---- one little sleeping bag (lie down on it with the usual Lie down) and one little house you can go inside ----
   const BAG = { x: 7, z: 16, yaw: 0 };
   { const g = new THREE.Group(); g.position.set(BAG.x, 0, BAG.z); up.add(g);
@@ -332,9 +466,20 @@ export function startMall(root, opts) {
   // walking routes (shared by the NPC walkers and the example walkers). No antics, just walking.
   const rnd = (a, b) => a + Math.random() * (b - a);
   // walkers go round the stage and benches: along the open strip in front of the stage (z -0.6), then out to a circle
+  // t1165u: the big centre has a fountain in the middle and the stage to the north, so walkers go round a ring (radius 10.2)
+  // and round each circle's fountain instead of through them.
+  const HR = 10.2, ringPt = (a) => [Math.sin(a) * HR, -Math.cos(a) * HR];
+  function arcPts(c, rr, a0, a1) { let d = a1 - a0; d = Math.atan2(Math.sin(d), Math.cos(d)); const n = Math.max(1, Math.ceil(Math.abs(d) / 0.45)), out = [];
+    for (let i = 1; i <= n; i++) { const a = a0 + d * i / n; out.push([c[0] + Math.sin(a) * rr, c[1] - Math.cos(a) * rr]); } return out; }
+  const angOf = (c, p) => Math.atan2(p[0] - c[0], -(p[1] - c[1]));
   function routeTo(g) { const s = g.shops[Math.floor(Math.random() * g.shops.length)], c = g.corr, hm = lerp(c.hubL, c.hubR, 0.5), em = lerp(c.entL, c.entR, 0.5);
-    const sg = g.C.angle === 0 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(hm[0]), wp = [sg * 6, -0.6], via = g.C.angle === 0 ? [sg * 5, -6] : lerp(wp, hm, 0.5);
-    return [wp, via, hm, em, g.center, s.front, g.center, em, hm, via, wp]; }
+    const ga = g.C.angle * Math.PI / 180, north = g.C.angle === 0, sg = Math.random() < 0.5 ? -1 : 1;
+    const wp = north ? [sg * 5.6, -HR + 1.4] : ringPt(ga), via = north ? [sg * 5.2, -17.5] : lerp(wp, hm, 0.5);
+    const fr = L.FOUNTAIN_CIRCLE.r + 2.2, cIn = [g.center[0] - g.out[0] * fr, g.center[1] - g.out[1] * fr];
+    const around = arcPts(g.center, fr, angOf(g.center, cIn), angOf(g.center, s.front)), back = arcPts(g.center, fr, angOf(g.center, s.front), angOf(g.center, cIn));
+    const r = [wp, via, hm, em, cIn, ...around, s.front, ...back, em, hm, via, wp]; r.front = 5 + around.length; return r; }
+  function nextRoute(m) { const g = geoms[Math.floor(Math.random() * geoms.length)], r = routeTo(g), pre = arcPts([0, 0], HR, angOf([0, 0], [m.x, m.z]), angOf([0, 0], r[0]));
+    const out = [...pre, ...r]; out.front = r.front + pre.length; return out; }
   function wanderer(key, sprite, name) { const g = geoms[Math.floor(Math.random() * geoms.length)]; const route = routeTo(g); return { key, sprite, name, x: route[0][0] + rnd(-2, 2), z: route[0][1] + rnd(-2, 2), route, i: 1, wait: rnd(0, 3) }; }
   // NPC walkers start spread out: each in its own circle, part-way along its route (not piled at the hub spawn)
   function spreadWanderer(key, sprite, gi, leg) { leg += 1; const g = geoms[gi % geoms.length]; const route = routeTo(g); const i = leg, f = rnd(0.2, 0.8);
@@ -351,18 +496,20 @@ export function startMall(root, opts) {
   function stepMover(m, dt) {
     if (m.wait > 0) { m.wait -= dt; m.moving = false; return; }
     const tgt = m.route[m.i], dx = tgt[0] - m.x, dz = tgt[1] - m.z, d = Math.hypot(dx, dz), sp = 1.3 * dt;
-    if (d < sp) { m.x = tgt[0]; m.z = tgt[1]; m.i++; if (m.i >= m.route.length) { const g = geoms[Math.floor(Math.random() * geoms.length)]; m.route = routeTo(g); m.i = 0; m.wait = rnd(1, 4); } else if (m.i === 6) m.wait = rnd(2, 6); }
+    if (d < sp) { m.x = tgt[0]; m.z = tgt[1]; m.i++; if (m.i >= m.route.length) { m.route = nextRoute(m); m.i = 0; m.wait = rnd(1, 4); } else if (m.i === m.route.front) m.wait = rnd(2, 6); }
     else { m.x += dx / d * sp; m.z += dz / d * sp; } m.moving = d >= sp;
   }
 
   // ================= you =================
   let floor = "mall", yaw = L.SPAWN.yaw, pitch = 0, pos = new THREE.Vector3(L.SPAWN.x, EYE, L.SPAWN.z), lying = false, ride = null, avatar = opts.avatar || (ids[0] || null);
-  let downPos = null, feetY = 0, camMode = "first", sitting = null, fall = null;
+  let downPos = null, feetY = 0, camMode = "first", sitting = null, fall = null, sitF = null, ceilFov = 62, shakeT = 0, fallSecs = 10, portalBusy = false;
   const WALK = 2.4; // full pull of the stick / a held key. The office walks at 2.6; the mall was 3.1 (Bryan t1044u: too fast)
   // Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs (inside 1,000 m of the EXIT) and in the garden.
   // Never on the mall floor or the escalators. The page shows / hides the button; this is the hard rule.
-  const RUN_X = 2, RUN_LIMIT = 1000; let running = false;
-  const runOK = () => !ride && !fall && !lying && !trainOn && !board && !eject && !stationOn && ((floor === "up" && Math.hypot(pos.x, pos.z) < RUN_LIMIT) || floor === "garden");
+  // t1165u: no cutoff any more. Run works anywhere upstairs (and in the garden). At 1,000 m "Would you like help?" flashes:
+  // yes = a very fast run from 1,000 to 1,200 m, then a normal run out to the last barrier (touch the stick to take over).
+  const RUN_X = 2; let running = false, autorun = null;
+  const runOK = () => !ride && !fall && !lying && !trainOn && !board && !eject && !stationOn && !autorun && (floor === "up" || floor === "garden");
   let trainOn = false, trainShopKey = null, stationOn = false, board = null, eject = null, disembarkWanted = false;
   // walking on the station (steps, landing, deck). Invisible guardrails: you only move between spots of the
   // station whose heights match, so you can't fall off; you step off only at the bottom of the steps.
@@ -379,7 +526,7 @@ export function startMall(root, opts) {
   function walkable(x, z) {
     if (floor === "up") return Math.hypot(x, z) < DISC + 1 && !(Math.abs(x) < 1.3 && z < -0.3 && z > -2.2) && !houseSolid(x, z); // past DISC you fall
     if (floor === "garden") return gardenWalk(x, z);
-    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z) && !train.solid(x, z);
+    return W.walkable([x, z], shut) && !escSolid(x, z) && !benchSolid(x, z) && !stageSolid(x, z) && !train.solid(x, z) && !fountainSolid(x, z) && !roomSolid(x, z);
   }
   addEventListener("keydown", (e) => { if (/input|textarea|select/i.test(document.activeElement?.tagName || "")) return; keys.add(e.key.toLowerCase()); if (e.key === "Enter" || e.key === "e") doAction(); });
   addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -387,10 +534,17 @@ export function startMall(root, opts) {
   let tap = null; const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
   // tap / click a bench to sit on it (anyone, any time)
-  cv.addEventListener("pointerup", (e) => { const t = tap; tap = null; if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || floor !== "mall" || ride || sitting) return;
+  cv.addEventListener("pointerup", (e) => { const t = tap; tap = null; if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || floor !== "mall" || ride || sitting || sitF) return;
     const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
     const hit = ray.intersectObjects(benchMeshes, false)[0]; if (hit && hit.distance < 14) sit(hit.object.userData.bench, hit.point.x); });
-  cv.addEventListener("pointermove", (e) => { if (!drag) return; yaw -= (e.clientX - drag.x) * 0.005; pitch = Math.max(-1.2, Math.min(lying ? 1.5 : 1.2, pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
+  // sitting at a fountain: the look-up view is locked; a wheel or two-finger pinch zooms into the ceiling
+  const pinch = new Map(); let pinchD = 0;
+  cv.addEventListener("wheel", (e) => { if (!sitF) return; e.preventDefault(); zoomCeiling(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  cv.addEventListener("pointerdown", (e) => { pinch.set(e.pointerId, [e.clientX, e.clientY]); if (pinch.size === 2) { const [a, b] = [...pinch.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+  const pinchEnd = (e) => { pinch.delete(e.pointerId); pinchD = 0; }; cv.addEventListener("pointerup", pinchEnd); cv.addEventListener("pointercancel", pinchEnd);
+  cv.addEventListener("pointermove", (e) => { if (!pinch.has(e.pointerId)) return; pinch.set(e.pointerId, [e.clientX, e.clientY]);
+    if (sitF && pinch.size === 2 && pinchD) { const [a, b] = [...pinch.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (Math.abs(d - pinchD) > 30) { zoomCeiling(d > pinchD ? 1 : -1); pinchD = d; } } });
+  cv.addEventListener("pointermove", (e) => { if (!drag) return; if (sitF || fall || autorun) { drag = { x: e.clientX, y: e.clientY }; return; } yaw -= (e.clientX - drag.x) * 0.005; pitch = Math.max(-1.2, Math.min(lying ? 1.5 : 1.2, pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener("pointerup", () => { drag = null; }); cv.addEventListener("pointercancel", () => { drag = null; });
 
   let nearList = [];
@@ -441,24 +595,48 @@ export function startMall(root, opts) {
     sitting = b; pos.x = Math.max(b.x0 + 0.3, Math.min(b.x1 - 0.3, hx != null ? hx : pos.x)); pos.z = b.z; vel.f = vel.s = 0;
     const dx = ST.x - pos.x, dz = SCR.z - pos.z; yaw = yawTo(dx, dz); pitch = Math.atan2(SCR.y - 1.2, Math.hypot(dx, dz)); onSit(true);
   }
-  function standUp() { if (!sitting) return; const b = sitting; sitting = null; pos.z = b.z - 0.75; if (!walkable(pos.x, pos.z)) { pos.x = L.SPAWN.x; pos.z = L.SPAWN.z; } pitch = 0; onSit(false); }
+  // sit at a fountain (t1165u): on its rim, looking up at the ceiling panel over it. Locked; zoom in / out; Get up.
+  function sitFountain(f) {
+    if (floor !== "mall" || ride || sitting || sitF || fall || trainOn || board || eject) return false;
+    const dx = pos.x - f.x, dz = pos.z - f.z, d = Math.hypot(dx, dz) || 1; pos.x = f.x + dx / d * (f.r + 0.34); pos.z = f.z + dz / d * (f.r + 0.34); vel.f = vel.s = 0; running = false;
+    sitF = f; ceilFov = 62; const hx = f.x - pos.x, hz = f.z - pos.z; yaw = yawTo(hx, hz); pitch = Math.atan2(f.panel.y - 0.05 - 1.15, Math.hypot(hx, hz)); onSit(true); onFountain(true); return true;
+  }
+  function zoomCeiling(dir) { if (!sitF) return ceilFov; ceilFov = Math.max(12, Math.min(70, ceilFov * (dir > 0 ? 0.78 : 1.28))); return ceilFov; }
+  function standUp() { if (sitF) { const f = sitF, dx = pos.x - f.x, dz = pos.z - f.z, d = Math.hypot(dx, dz) || 1; sitF = null; pos.x = f.x + dx / d * (f.r + 1.0); pos.z = f.z + dz / d * (f.r + 1.0); pitch = 0; onFountain(false); onSit(false); return; }
+    if (!sitting) return; const b = sitting; sitting = null; pos.z = b.z - 0.75; if (!walkable(pos.x, pos.z)) { pos.x = L.SPAWN.x; pos.z = L.SPAWN.z; } pitch = 0; onSit(false); }
   // garden doors
   function goGarden() { if (floor !== "mall" || ride) return; standUp(); floor = "garden"; onFloor(floor); pos.x = GARDEN_IN.x; pos.z = GARDEN_IN.z; yaw = GARDEN_IN.yaw; pitch = 0; }
   function leaveGarden() { if (floor !== "garden") return; floor = "mall"; onFloor(floor); pos.x = GARDEN_BACK.x; pos.z = GARDEN_BACK.z; yaw = GARDEN_BACK.yaw; pitch = 0; }
   // upstairs: back to the EXIT (shown past 150 m)
   function backToExit() { if (floor !== "up" || ride || fall) return; lying = false; pos.x = 0; pos.z = 3; yaw = yawTo(0, -1); pitch = 0.05; }
   // walk off the edge: about 20 s of falling, then you land at the start of the mall floor by the entrance doors
-  const FALL_S = 20;
-  function startFall() { if (fall || floor !== "up") return; lying = false; const d = Math.hypot(pos.x, pos.z) || 1; fall = { t: 0, dx: pos.x / d, dz: pos.z / d, v: 0, y: 0 }; onFall(true); }
+  // t1165u: you fall looking up at the sky (the page shows the sponsor lines); the boost pad launches you with flips first.
+  // fallSecs is set by the page (longer when there are sponsor ads to show). Then you land on a mall bench, facing the screen.
+  const FLIP_S = 1.7;
+  function startFall(kind = "jump") { if (fall || floor !== "up") return; lying = false; autorun = null; running = false; const d = Math.hypot(pos.x, pos.z) || 1;
+    fall = { t: 0, dx: pos.x / d, dz: pos.z / d, v: kind === "boost" ? -15 : 0, y: 0, kind, hs: kind === "boost" ? 26 : 10 }; onFall(true, kind); }
+  function boost() { if (floor !== "up" || fall || ride) return false; if (Math.hypot(pos.x - pad.position.x, pos.z - pad.position.z) > 3.2) return false;
+    const d = Math.hypot(pos.x, pos.z) || 1; yaw = yawTo(pos.x / d, pos.z / d); onBoost(); startFall("boost"); return true; }
+  function acceptHelp() { if (floor !== "up" || fall || ride || autorun || lying) return false; const d = Math.hypot(pos.x, pos.z); if (d < HELP_AT - 2 || d >= HELP_TO) return false;
+    autorun = { phase: "fast", t: 0 }; running = true; vel.f = vel.s = 0; return true; }
+  function autorunStep(dt) {
+    const a = autorun, d = Math.hypot(pos.x, pos.z) || 1, ux = pos.x / d, uz = pos.z / d; a.t += dt;
+    let dy = yawTo(ux, uz) - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); yaw += dy * Math.min(1, dt * 5); pitch += (0.02 - pitch) * Math.min(1, dt * 4);
+    if (a.phase === "fast") { const sp = Math.min(60, 10 + a.t * 45); const step = Math.min(sp * dt, HELP_TO - d + 0.01); pos.x += ux * step; pos.z += uz * step; if (d + step >= HELP_TO) { a.phase = "run"; a.t = 0; } }
+    else { const step = WALK * RUN_X * dt; pos.x += ux * step; pos.z += uz * step; if (d + step >= BARRIER - 3) { autorun = null; } }
+  }
   function fallStep(dt) {
-    fall.t += dt; fall.v = Math.min(fall.v + 9.8 * dt, 30); fall.y -= fall.v * dt; const hs = 10;
+    fall.t += dt; fall.v = Math.min(fall.v + 9.8 * dt, 30); fall.y -= fall.v * dt; const hs = fall.kind === "boost" ? Math.max(6, fall.hs * (1 - fall.t / 3.5)) : fall.hs;
     pos.x += fall.dx * hs * dt; pos.z += fall.dz * hs * dt; feetY = fall.y;
     const ty = yawTo(-fall.dx, -fall.dz); let dy = ty - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const k = Math.min(1, fall.t / 2.5);
-    const out = Math.max(1, Math.hypot(pos.x, pos.z) - DISC), aim = Math.min(1.15, Math.atan2(-fall.y, out)); // watch the edge go up away from you
-    yaw += dy * Math.min(1, dt * 1.2 * k); pitch += (aim * k - pitch) * Math.min(1, dt * 1.5);
-    if (fall.t >= FALL_S) land();
+    // (before t1165u you watched the edge go up away from you; now you look up at the sky)
+    if (fall.kind === "boost" && fall.t < FLIP_S) { pitch = -Math.PI * 4 * smooth(fall.t / FLIP_S); } // two flips
+    else { if (fall.kind === "boost" && !fall.flipped) { fall.flipped = true; pitch = 0; } yaw += dy * Math.min(1, dt * 1.2 * k); pitch += (1.3 - pitch) * Math.min(1, dt * 3.2); }
+    if (fall.t >= fallSecs) land();
   }
-  function land() { fall = null; feetY = 0; lying = false; onFall(false); floor = "mall"; pos.set(L.SPAWN.x, EYE, L.SPAWN.z); yaw = L.SPAWN.yaw; pitch = 0; onFloor(floor); }
+  function land() { fall = null; feetY = 0; lying = false; floor = "mall"; onFloor(floor); onFall(false);
+    const b = L.BENCHES[Math.floor(Math.random() * L.BENCHES.length)]; sitting = null; sitF = null; pos.set((b.x0 + b.x1) / 2, 1.2, b.z); sit(b, (b.x0 + b.x1) / 2 + (Math.random() - 0.5) * 1.6);
+    pos.y = 1.2; shakeT = 0.9; onLand(); }
 
   // ---- the train ride (v2): walk up and sit, ride, ~2 s at each vendor, Disembark (flip off sideways), get off at a shop ----
   function boardTrain() {
@@ -548,11 +726,12 @@ export function startMall(root, opts) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
     if (ride) rideStep(dt);
     if (fall) fallStep(dt);
+    if (autorun && floor === "up" && !fall) { const pushed = padMove.f || padMove.s || ["w", "a", "s", "d", "arrowup", "arrowdown"].some((k) => keys.has(k)); if (pushed && autorun.phase === "run") autorun = null; else autorunStep(dt); }
     if (trainOn) trainStep(dt); else if (train.mode === "home") train.step(dt); // the empty car going back to the station
     if (board) boardStep(dt);
     if (eject) ejectStep(dt);
     let wantF = 0, wantS = 0;
-    if (!lying && !ride && !sitting && !fall && !trainOn && !board && !eject) {
+    if (!lying && !ride && !sitting && !sitF && !autorun && !fall && !trainOn && !board && !eject) {
       let f = padMove.f, s = padMove.s, t = padMove.t;
       if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a")) s -= 1; if (keys.has("d")) s += 1; if (keys.has("arrowleft") || keys.has("q")) t += 1; if (keys.has("arrowright")) t -= 1;
@@ -561,22 +740,25 @@ export function startMall(root, opts) {
     }
     // ease into and out of walking so a push never jerks you off (resistance, Bryan t1044u)
     const ea = Math.min(1, dt * ((Math.abs(wantF) + Math.abs(wantS)) > 0.01 ? 5 : 9)); vel.f += (wantF - vel.f) * ea; vel.s += (wantS - vel.s) * ea;
-    if (ride || lying || sitting || fall || trainOn || board || eject) { vel.f = 0; vel.s = 0; }
-    if (running && !runOK()) running = false; // left the run areas, or past 1,000 m upstairs: back to walking
+    if (ride || lying || sitting || sitF || autorun || fall || trainOn || board || eject) { vel.f = 0; vel.s = 0; }
+    if (running && !autorun && !runOK()) running = false; // left the run areas: back to walking (no distance cutoff any more)
     if (Math.abs(vel.f) + Math.abs(vel.s) > 0.002) { const sp = WALK * (running ? RUN_X : 1) * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const mx = (fx * vel.f + rx * vel.s), mz = (fz * vel.f + rz * vel.s);
       const nx = pos.x + mx * sp, nz = pos.z + mz * sp;
       if (floor === "mall" && stationMove(nx, nz)) { /* on the station */ } else if (walkable(nx, nz)) { pos.x = nx; pos.z = nz; } else if (walkable(nx, pos.z)) pos.x = nx; else if (walkable(pos.x, nz)) pos.z = nz;
       // walking onto the bottom of the escalator carries you up; onto the top (upstairs) carries you down
-      if (floor === "up" && !ride && Math.hypot(pos.x, pos.z) > DISC) startFall();
+      if (floor === "up" && !ride && Math.hypot(pos.x, pos.z) > DISC) startFall("jump");
       if (!ride && !fall && floor !== "garden" && (Math.abs(wantF) + Math.abs(wantS)) > 0.05) {
         if (floor === "mall") { const [u, v] = escUV(pos.x, pos.z), du = mx * esc.out[0] + mz * esc.out[1]; if (u > ESC.u0 - 0.75 && Math.abs(v) < 0.85 && du > 0.05) goUp(); }
         else if (Math.abs(pos.x) < UPTOP.x && pos.z > UPTOP.z0 && pos.z < UPTOP.z1 && mz < -0.05) goDown();
       }
     }
-    const eye = lying ? 0.28 : sitting ? 1.2 : EYE; if (trainOn || eject) { /* camera set by the train / the flip */ } else if (board) pos.y = feetY + board.eye; else if (ride || fall) pos.y = feetY + EYE; else if (stationOn) pos.y += (feetY + eye - pos.y) * Math.min(1, dt * 10); else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
-    { const fov = sitting ? 40 : trainOn ? 62 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
-    const third = camMode === "third" && !lying && !sitting && !fall && !trainOn && !board && !eject;
+    if (floor === "up" && !fall && Math.hypot(pos.x, pos.z) > DISC) startFall("jump"); // (the help run never takes you off; this is for anything else)
+    // the art gallery's grand doorway: walking into it opens the gallery
+    if (floor === "mall" && galleryDoor && !ride && !fall) { const inside = L.inConvex([pos.x, pos.z], galleryDoor.poly, 0); if (inside && !portalBusy) { portalBusy = true; onPortal(galleryDoor.href); } else if (!inside) portalBusy = false; }
+    const eye = lying ? 0.28 : sitting || sitF ? 1.15 : EYE; if (trainOn || eject) { /* camera set by the train / the flip */ } else if (board) pos.y = feetY + board.eye; else if (ride || fall) pos.y = feetY + EYE; else if (stationOn) pos.y += (feetY + eye - pos.y) * Math.min(1, dt * 10); else pos.y += (eye - pos.y) * Math.min(1, dt * 6);
+    { const fov = sitF ? ceilFov : sitting ? 40 : trainOn ? 62 : 70; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); if (Math.abs(cam.fov - fov) < 0.1) cam.fov = fov; cam.updateProjectionMatrix(); } } // sitting zooms in on the stage
+    const third = camMode === "third" && !lying && !sitting && !sitF && !fall && !trainOn && !board && !eject;
     if (eject) { /* set in ejectStep */ } else if (trainOn) { train.camera(cam, dt); } // the train view (like the bench zoom): in the car, turning to each shop's promo
     else if (third) { // office solo third person: 3.6 back, 1.7 up, looking at your feet + 0.9. Drag still turns / tilts it.
       const tx = pos.x, tz = pos.z, ty = feetY + 0.9, d0 = Math.hypot(3.6, 0.8), ph = Math.max(-0.35, Math.min(1.1, Math.atan2(0.8, 3.6) - pitch * 0.8));
@@ -585,10 +767,14 @@ export function startMall(root, opts) {
       let cy = ty + Math.sin(ph) * d; if (floor === "mall") cy = Math.min(cy, H - 0.15); cy = Math.max(cy, floor === "up" ? 0.3 : 0.25);
       if (floor === "up" && Math.abs(tx + hx * d) < 1.4 && tz + hz * d < -0.2 && tz + hz * d > -2.3) cy = Math.max(cy, 1.45); // stay above the escalator top box
       cam.position.set(tx + hx * d, cy, tz + hz * d); cam.up.set(0, 1, 0); cam.lookAt(tx, ty, tz); cam.updateMatrixWorld();
-    } else { cam.position.copy(pos); if (floor === "mall") cam.position.y = Math.min(cam.position.y, H - 0.1); cam.rotation.set(pitch, yaw, 0); cam.updateMatrixWorld(); }
+    } else { cam.position.copy(pos); if (floor === "mall") cam.position.y = Math.min(cam.position.y, H - 0.1);
+      if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); const s = 0.12 * shakeT; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s; } // the landing
+      cam.rotation.set(pitch, yaw, 0); cam.updateMatrixWorld(); }
     right.set(1, 0, 0).applyQuaternion(cam.quaternion);
     { const k = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 1.6); escGlow.forEach((m, i) => { m.emissiveIntensity = i === escGlow.length - 1 ? 0.1 + 0.35 * k : 0.02 + 0.16 * k; }); }
-    if (floor === "up") { skyU.uRot.value = now / 1000 * 0.004; sky.position.copy(pos); }
+    if (floor === "up") { skyU.uRot.value = now / 1000 * 0.004; sky.position.copy(pos);
+      const dd = Math.hypot(pos.x, pos.z); if (!fall && dd < BARRIER) placePad(Math.atan2(pos.x, pos.z)); padM.map = padTex[Math.floor(now / 260) % 2]; } // the pad waits in front of you; its arrows flash
+    if (floor === "mall") { stepJets(now); if (ceil.list.length > 1) { ceil.t += dt; if (ceil.t > 8) { ceil.t = 0; ceil.i = (ceil.i + 1) % ceil.list.length; showCeiling(); } } }
     if (floor === "garden") { skyU.uRot.value = now / 1000 * 0.004; skyG.position.copy(pos); }
     // walkers
     const cur = floor === "up" ? up : floor === "garden" ? garden : scene, seen = new Set();
@@ -611,9 +797,11 @@ export function startMall(root, opts) {
     for (const [k, s] of sprites) if (!seen.has(k)) { s.scene.remove(s.obj); sprites.delete(k); }
     // what's near
     if (frame % 6 === 0) {
-      nearList = trainOn || board || eject ? [] : actions.filter((a) => a.floor === floor && !(a.sit && sitting) && (!a.when || a.when()) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
+      nearList = trainOn || board || eject ? [] : actions.filter((a) => a.floor === floor && !(a.sit && (sitting || sitF)) && (!a.when || a.when()) && Math.hypot(a.x - pos.x, a.z - pos.z) < a.r).sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
       const nk = nearList.map((a) => a.label).join("|"); if (nk !== lastNearKey) { lastNearKey = nk; onActions(nearList); }
-      onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying, running, runOK: runOK() } : floor === "garden" ? { floor, area: "garden", running, runOK: runOK() } : { floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting, train: trainOn, running: false, runOK: false });
+      onPlace(floor === "up" ? { floor, exitDist: Math.hypot(pos.x, pos.z), falling: !!fall, lying, running, runOK: runOK(), autorun: autorun ? autorun.phase : null,
+          help: !fall && !autorun && !lying && Math.hypot(pos.x, pos.z) >= HELP_AT && Math.hypot(pos.x, pos.z) < HELP_TO, edge: !fall && Math.hypot(pos.x, pos.z) >= BARRIER,
+          onPad: !fall && Math.hypot(pos.x - pad.position.x, pos.z - pad.position.z) < 3.2 } : floor === "garden" ? { floor, area: "garden", running, runOK: runOK() } : { floor, area: W.areaAt([pos.x, pos.z]), sitting: !!sitting, fountain: sitF ? sitF.key : null, train: trainOn, running: false, runOK: false });
     }
     renderer.render(cur, cam);
     raf = requestAnimationFrame(tick);
@@ -622,14 +810,19 @@ export function startMall(root, opts) {
   return {
     places, teleport, lieDown, doAction, goUp, goDown, padMove, sit, getUp: standUp, goGarden, leaveGarden, backToExit,
     // Run (toggle) + the train
-    setRun: (on) => { running = !!on && runOK(); return running; }, get running() { return running; }, runOK, RUN_LIMIT,
+    setRun: (on) => { running = !!on && runOK(); return running; }, get running() { return running; }, runOK,
+    // t1165u: help run, boost pad, fall length, fountains + ceiling panels
+    BARRIER, HELP_AT, HELP_TO, acceptHelp, boost, get autorun() { return autorun ? autorun.phase : null; }, setFallSeconds: (s) => { fallSecs = Math.max(4, +s || 10); return fallSecs; },
+    FOUNTAINS: FOUNT.map((f) => ({ key: f.key, label: f.label, x: f.x, z: f.z, r: f.r })), sitFountain: (key) => { const f = FOUNT.find((q) => q.key === key); return f ? sitFountain(f) : false; },
+    zoomCeiling, get fountain() { return sitF ? sitF.key : null; }, setCeiling, get ceilingShown() { return FOUNT.filter((f) => f.panel.g.visible).length; },
+    pad: () => ({ x: pad.position.x, z: pad.position.z }),
     boardTrain, disembark, trainGetOff, trainHearMore, endTrain: () => { if (trainOn) endTrain(train.FOOT); },
     get onTrain() { return trainOn; }, get boarding() { return board ? board.phase : null; }, get ejecting() { return !!eject; },
     setPromos: (m) => train.setPromos(m || {}), train, camera: cam, // train, camera: local preview / screenshots only
     get floor() { return floor; }, get lying() { return lying; }, get riding() { return !!ride; }, get sitting() { return !!sitting; }, get falling() { return !!fall; },
     DISC, RINGS: RINGS.map((r) => r[0]), BAG, HOUSE, TENTS: TENTS.map((t) => ({ ...t })), STAGE: L.STAGE, PLACEHOLDERS: Object.keys(PLACEHOLDERS),
     get cam() { return camMode; }, setCam: (m) => { camMode = m === "third" ? "third" : "first"; },
-    state: () => ({ x: pos.x, z: pos.z, yaw, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null, trainMode: train.mode, trainV: +train.v.toFixed(2), dwell: +train.dwell.toFixed(2), stationOn, boarding: board ? board.phase : null, eject: !!eject, camY: +cam.position.y.toFixed(2), camPitch: +cam.rotation.x.toFixed(3) }),
+    state: () => ({ x: pos.x, z: pos.z, yaw, pitch: +pitch.toFixed(3), fov: +cam.fov.toFixed(1), autorun: autorun ? autorun.phase : null, fountain: sitF ? sitF.key : null, sitting: !!sitting, floor, sprite: avatar, y: feetY, fallT: fall ? +fall.t.toFixed(2) : null, running, train: trainOn, trainS: trainOn ? +train.s.toFixed(2) : null, trainMode: train.mode, trainV: +train.v.toFixed(2), dwell: +train.dwell.toFixed(2), stationOn, boarding: board ? board.phase : null, eject: !!eject, camY: +cam.position.y.toFixed(2), camPitch: +cam.rotation.x.toFixed(3) }),
     setAvatar: (id) => { avatar = id; }, refreshShops: (sp) => { if (sp) { spots.length = 0; sp.forEach((x) => spots.push(x)); } applyShops(); },
     geoms, walk: W,
     npcs: () => npcs.map((n) => ({ key: n.key, sprite: n.sprite, name: n.name, x: +n.x.toFixed(2), z: +n.z.toFixed(2) })), // local preview / screenshots only

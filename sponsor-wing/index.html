@@ -16,7 +16,8 @@
 body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #lie, body.on-train #sit-up, body.on-train #to-exit, body.on-train #run, body.on-train #p-map, body.on-train #p-list{display:none!important}
 #hud-train{position:fixed;left:50%;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top));display:flex;gap:.4rem;align-items:center;z-index:32}
 #hud-train[hidden]{display:none}
-#t-disembark{font-size:1.05rem;padding:.55rem 1.3rem;background:#8a2d1d;color:#fff;border-color:#1A1A18;animation:t-flash 1s steps(2,jump-none) infinite}
+/* t1165u: Disembark flashes 5 times when the ride starts, then stays steady */
+#t-disembark{font-size:1.05rem;padding:.55rem 1.3rem;background:#8a2d1d;color:#fff;border-color:#1A1A18;animation:t-flash 1s steps(2,jump-none) 5}
 @keyframes t-flash{0%{background:#8a2d1d;color:#fff}100%{background:#f3d98b;color:#1A1A18}}
 @media (prefers-reduced-motion:reduce){#t-disembark{animation-duration:2s}}
 @media (max-width:560px){body.on-train #hud-tl .chip{display:none!important}#hud-train{top:calc(max(12px,env(safe-area-inset-top)) + 58px)}}
@@ -31,11 +32,33 @@ body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #l
 #m-shop .card{max-width:30rem}
 #m-shop .links a{display:block;margin:.35rem 0;word-break:break-all}
 #m-shop audio{width:100%;margin:.3rem 0 .6rem}
+/* t1165u: help run, boost pad prompt, the fall's sponsor lines, the landing, fountain zoom */
+#help-run{font-size:1.05rem;padding:.55rem 1.2rem;background:#8a2d1d;color:#fff;border-color:#1A1A18;animation:t-flash 1s steps(2,jump-none) infinite}
+@media (prefers-reduced-motion:reduce){#help-run{animation-duration:2s}}
+#boost-ask{display:flex;gap:.5rem;align-items:center;background:#111;color:#f5c518;border:2px solid #f5c518;border-radius:12px;padding:.45rem .7rem;font:700 1.02rem system-ui}
+#boost-ask[hidden]{display:none}
+#boost-ask button{background:#f5c518;color:#111;border-color:#111}
+#fall-ad,#fall-msg{position:fixed;left:50%;transform:translateX(-50%);top:18%;z-index:40;text-align:center;width:min(30rem,calc(100vw - 28px));pointer-events:none}
+#fall-ad[hidden],#fall-msg[hidden]{display:none}
+#fall-ad .fa-line,#fall-msg{font:700 1.35rem Georgia,serif;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.55);margin:0 0 .6rem}
+#fall-ad .fa-card{background:#F1EDE2;border:2px solid #1A1A18;border-radius:14px;box-shadow:3px 3px 0 #54664A;padding:.8rem 1rem}
+#fall-ad .fa-card b{display:block;font:700 1.15rem Georgia,serif;color:#3A4A33}
+#fall-ad .fa-card p{margin:.4rem 0 0;white-space:pre-wrap}
+#fall-ad .fa-card img{display:block;max-width:100%;max-height:30vh;margin:0 auto .5rem;border-radius:8px}
+#fall-ad .fa-card img[hidden]{display:none}
+#boom{position:fixed;inset:0;z-index:45;pointer-events:none;background:radial-gradient(circle at 50% 60%,#fff8d6 0%,#ffc35a 28%,#e2572b 55%,rgba(60,20,10,0) 78%);opacity:0}
+#boom[hidden]{display:none}
+#boom.go{animation:boom 1.2s ease-out forwards}
+@keyframes boom{0%{opacity:0}8%{opacity:1}100%{opacity:0}}
+#ceil-zoom{display:flex;gap:.4rem}
+#ceil-zoom[hidden]{display:none}
 </style>
 <script src="../access/config.js"></script>
 <script src="../access/access.js" data-root="../" data-bar="off"></script>
 <script src="../access/categories.js"></script>
 <script src="../access/mall-store.js"></script>
+<script src="../access/gallery-store.js"></script>
+<script src="../access/ceiling-store.js"></script>
 <script src="../access/walk-in.js"></script>
 <script src="gh-sprites.js"></script>
 <script src="space-worms.js"></script>
@@ -55,7 +78,9 @@ body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #l
 <div class="hud" id="hud-bc">
   <div id="acts"></div>
   <button class="da-btn" type="button" id="run" hidden aria-pressed="false">Run</button>
-  <span class="chip" id="run-note" hidden role="status">No more running this far.</span>
+  <button class="da-btn" type="button" id="help-run" hidden>Would you like help?</button>
+  <div id="boost-ask" hidden role="group" aria-label="Boost pad"><span>Would you like a boost?</span><button class="da-btn" type="button" id="boost-yes">Yes</button></div>
+  <div id="ceil-zoom" hidden><button class="da-btn" type="button" id="z-in">Zoom in</button><button class="da-btn ghost" type="button" id="z-out">Zoom out</button></div>
   <button class="da-btn" type="button" id="lie" hidden>Lie down</button>
   <button class="da-btn" type="button" id="sit-up" hidden>Get up</button>
   <button class="da-btn" type="button" id="to-exit" hidden>Back to the EXIT</button>
@@ -83,6 +108,7 @@ body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #l
   <button class="da-btn ghost" type="button" id="b-cam" title="Camera" aria-label="Camera">3rd</button>
   <a class="da-btn ghost" id="ed-office" href="editor/?kind=office" hidden>Edit my office</a>
   <a class="da-btn ghost" id="ed-shop" href="editor/?kind=shop" hidden>Edit my shop</a>
+  <a class="da-btn ghost" id="ed-ceiling" href="ceiling/" hidden>My ceiling panel</a>
 </div>
 
 <!-- Walk: the office round joystick (same size), solid arcade look. Drag the mall itself to look around. -->
@@ -137,6 +163,9 @@ body.on-train #joy, body.on-train #hud-bl, body.on-train #acts, body.on-train #l
   </div>
 </div>
 
+<div id="fall-ad" hidden aria-live="polite"><p class="fa-line" id="fa-line"></p><div class="fa-card"><img id="fa-img" alt="" hidden><b id="fa-name"></b><p id="fa-text"></p></div></div>
+<div id="fall-msg" hidden aria-live="polite">Now back to the mall</div>
+<div id="boom" hidden></div>
 <div id="nogl" hidden></div>
 
 <script src="stations.js"></script>

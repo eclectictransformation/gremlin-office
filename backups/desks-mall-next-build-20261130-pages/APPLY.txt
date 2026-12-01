@@ -1,0 +1,10 @@
+Overlay for desks (pages files only). Next mall build, Bryan yes t1165u (Nov 30 2026, 8:44 PM ET).
+Base: origin/main 659dcd952a63eea4361b9d1c91b3a5296d3b1f7b. Every touched existing file matched live (git blob hash) before edits.
+1) Fresh clone, confirm origin/main == 659dcd9 (stop if it moved).
+2) Copy these files over the repo root (NOT SHA256SUMS.txt, APPLY.txt or _backups-live-659dcd9/).
+3) One commit, fast-forward push to main only. Never touch CNAME/DNS/Pages settings.
+4) Verify with curl -sk sha256 of each file vs SHA256SUMS.txt.
+Ceiling SQL desks_investor_ceilings is APPLIED on eclectic-desks (Nov 30 2026, Bryan's yes 10:13 PM ET); CEILING_LIVE = true in access/ceiling-store.js.
+No edge function in this overlay.
+MALL_LIVE and LIVE_PRESENCE are not in this overlay and stay false.
+_backups-live-659dcd9/ = the live copies of every changed file (plus three untouched files backed up before editing).

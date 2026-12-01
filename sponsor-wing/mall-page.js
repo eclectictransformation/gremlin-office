@@ -5,7 +5,7 @@ import { startPresence, makeOnlineCounter } from "./presence.js";
 import { MallMusic } from "./mall-music.js";
 
 const $ = (id) => document.getElementById(id);
-const A = window.DesksAccess, M = window.DesksMall, GH = window.GHSprites, esc = A.esc;
+const A = window.DesksAccess, M = window.DesksMall, GH = window.GHSprites, esc = A.esc, CEIL = window.DesksCeiling || null;
 const qs = new URLSearchParams(location.search);
 const me = await A.ready;
 const admin = M.isAdmin(me), officeOpen = M.officeAccess(me);
@@ -71,23 +71,30 @@ if (!webglOK()) {
       });
     },
     onPlace: (p) => {
-      runUi(p);
+      runUi(p); edgeUi(p);
       if (p.floor === "up") { $("where").textContent = "Upstairs. The EXIT is " + Math.round(p.exitDist) + " m away";
-        $("to-exit").hidden = !(p.exitDist > 150) || p.falling; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
+        $("to-exit").hidden = !(p.exitDist > 150) || p.falling || !!p.autorun; $("lie").hidden = p.falling; return; } // Back to the EXIT: only past 150 m
       if (p.floor === "garden") { $("where").textContent = "Garden"; return; }
       const area = p.area, s = spots.find((z) => z.id === area), c = L.CIRCLES.find((z) => z.key === area);
-      $("where").textContent = s ? M.spotLabel(s) : c ? c.label : area === "arcade" ? "Arcade" : area === "escalator" ? "Escalator" : "The mall";
+      const big = L.BIG_ROOMS.find((R) => R.key === area);
+      $("where").textContent = p.fountain ? "At the fountain" : s ? M.spotLabel(s) : c ? c.label : big ? big.label : area === "escalator" ? "Escalator" : "The mall";
     },
     // Lie down is upstairs only. The radio bar is everywhere in the mall (Bryan, Nov 30 2026: radio everywhere) and a
     // station keeps playing across the mall floor, the escalator rides, upstairs and the garden. No mall music.
     onFloor: (f) => { $("lie").hidden = f !== "up"; if (f !== "up") { $("to-exit").hidden = true; $("lie").textContent = "Lie down"; } },
     onSit: (on) => { $("sit-up").hidden = !on; },
     // falling off the upstairs edge: the short original "do do do" tune. The radio keeps playing under it and on landing.
-    onFall: (on) => { MallMusic.fall(on); if (on) $("to-exit").hidden = true; },
+    onFall: (on, kind) => { MallMusic.fall(on); if (on) { $("to-exit").hidden = true; fallShow(kind); } else fallHide(); },
+    onLand: () => landed(),
+    onBoost: () => { sfx.play("boost"); },
+    onFountain: (on) => { $("ceil-zoom").hidden = !on; },
     onTrain: (on) => trainUi(on),
     onTrainShop: (info) => promoUi(info),
   });
   mall.setPromos(promos);
+  // investor ceilings (t1165u): what investors put up, once Bryan shows it. Nothing up = plain ceilings.
+  if (CEIL) { CEIL.api.showing().then((list) => mall.setCeiling(list)).catch(() => mall.setCeiling([]));
+    CEIL.api.amInvestor(me).then((yes) => { $("ed-ceiling").hidden = !yes; }).catch(() => {}); }
   window.__mall = mall; // local preview / screenshots only
   setInterval(() => presence.update(mall.state()), 300);
   // online count
@@ -162,24 +169,27 @@ function drawMap() {
   const geoms = mall ? mall.geoms : L.CIRCLES.map(L.circleGeom);
   let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
   geoms.forEach((q) => q.outer.forEach(([x, z]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }));
-  minz = Math.min(minz, -12); maxz = Math.max(maxz, 12);
+  minz = Math.min(minz, -24); maxz = Math.max(maxz, 26);
   const s = Math.min((W - 40) / (maxx - minx), (Hh - 40) / (maxz - minz)), ox = W / 2 - s * (minx + maxx) / 2, oz = Hh / 2 - s * (minz + maxz) / 2;
   const P = (p) => [ox + p[0] * s, oz + p[1] * s]; mapXf = { s, ox, oz };
   const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 2; g.stroke(); };
   poly(L.hubPoly(), "#d8cfbd");
-  [L.ARCADE, L.ESCALATOR].forEach((R) => poly(L.roomOff(R).poly, "#b08a62"));
+  [...L.BIG_ROOMS, L.ESCALATOR].forEach((R) => poly(L.roomOff(R).poly, "#b08a62"));
   geoms.forEach((q) => { poly([q.corr.hubL, q.corr.hubR, q.corr.entR, q.corr.entL], "#8fa283"); poly(q.inner, "#d8cfbd");
     q.shops.forEach((sh) => { const sp = spots.find((z) => z.id === sh.id); poly([sh.a, sh.b, sh.ob, sh.oa], sp && sp.owner ? "#A6B89A" : "#b08a62");
       const c = P([(sh.a[0] + sh.b[0] + sh.oa[0] + sh.ob[0]) / 4, (sh.a[1] + sh.b[1] + sh.oa[1] + sh.ob[1]) / 4]); g.fillStyle = "#1A1A18"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(sh.num), c[0], c[1]); });
-    const [cx, cz] = P(q.center); g.fillStyle = "#3A4A33"; g.font = "bold 18px Georgia, serif"; g.fillText(q.C.label, cx, cz); });
+    if (q.wing) { const w = q.wing; poly([w.a, w.b, w.ob, w.oa], "#6f5a45"); const c = P([(w.a[0] + w.b[0] + w.oa[0] + w.ob[0]) / 4, (w.a[1] + w.b[1] + w.oa[1] + w.ob[1]) / 4]); g.fillStyle = "#F1EDE2"; g.font = "bold 11px system-ui"; g.textAlign = "center"; g.fillText("Steampunk Wing", c[0], c[1] - 6); g.fillText("coming soon", c[0], c[1] + 8); }
+    const [cx, cz] = P(q.center); g.fillStyle = "#3A4A33"; g.font = "bold 18px Georgia, serif"; g.textAlign = "center"; g.fillText(q.C.label, cx, cz + 34); });
+  L.fountains().forEach((f) => { const [x, y] = P([f.x, f.z]); g.beginPath(); g.arc(x, y, Math.max(5, f.r * s), 0, 7); g.fillStyle = "#8fc3d6"; g.fill(); g.strokeStyle = "#1A1A18"; g.lineWidth = 2; g.stroke(); });
   { const S = L.STAGE; poly([[S.x - S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z - S.d / 2], [S.x + S.w / 2, S.z + S.d / 2], [S.x - S.w / 2, S.z + S.d / 2]], "#9a7653");
     L.BENCHES.forEach((b) => poly([[b.x0, b.z - 0.25], [b.x1, b.z - 0.25], [b.x1, b.z + 0.25], [b.x0, b.z + 0.25]], "#c9a57a"));
     const [sx, sy] = P([S.x, S.z]); g.fillStyle = "#F1EDE2"; g.font = "bold 13px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Stage", sx, sy); }
   g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
   g.fillStyle = "#3A4A33"; g.font = "bold 15px system-ui";
-  [[L.ARCADE, "Arcade"], [L.ESCALATOR, "Escalator"]].forEach(([R, t]) => { const r = L.roomOff(R), [x, y] = P(r.at(R.d / 2, 0)); g.fillText(t, x, y); });
+  [...L.BIG_ROOMS.map((R) => [R, R.label]), [L.ESCALATOR, "Escalator"]].forEach(([R, t]) => { const r = L.roomOff(R), [x, y] = P(r.at(R.d / 2, 0)); g.fillText(t, x, y); });
   { const r = L.roomOff(L.ESCALATOR), [x, y] = P(r.at(-1.2, L.GARDEN_DOORS.offset)); g.fillText("Garden", x, y); }
-  { const [x, y] = P([0, 8.2]); g.fillText("Doors: Desks / Gremlin World / Art gallery / Employee office", x, y + 22); }
+  { const E = L.entranceFrame(), d = L.ENTRANCE.doors.find((z) => z.grand), [x, y] = P([E.m[0] + E.al[0] * d.offset, E.m[1] + E.al[1] * d.offset]); g.fillStyle = "#c9a24a"; g.fillRect(x - d.grand.w * s / 2, y - 3, d.grand.w * s, 6); g.fillStyle = "#3A4A33"; g.fillText("Art gallery", x, y - 9); }
+  { const E = L.entranceFrame(), o = L.ENTRANCE.doors.find((z) => z.key === "world").offset, [x, y] = P([E.m[0] + E.al[0] * o, E.m[1] + E.al[1] * o]); g.fillText("Doors", x, y - 9); }
   if (mall && mall.floor === "mall") { const st = mall.state(), [x, y] = P([st.x, st.z]); g.fillStyle = "#B8775A"; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.strokeStyle = "#1A1A18"; g.stroke();
     g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(st.yaw) * 22, y - Math.cos(st.yaw) * 22); g.lineWidth = 4; g.stroke(); g.fillStyle = "#1A1A18"; g.fillText("You", x, y - 18); }
 }
@@ -217,7 +227,7 @@ if (mall) {
   const auto = [...document.querySelectorAll("#stations audio")].find((a) => a.src === AUTO_SRC);
   if (auto) {
     auto.preload = "auto"; let tries = 0;
-    const kick = () => { if (playing || tries > 1) return; tries++; const p = auto.play(); if (p && p.catch) p.catch(() => {}); };
+    const kick = () => { if (playing || tries > 1 || edgeOn) return; tries++; const p = auto.play(); if (p && p.catch) p.catch(() => {}); };
     const once = () => { ["pointerdown", "keydown", "touchend"].forEach((t) => document.removeEventListener(t, once, true)); if (auto.paused && !playing) kick(); };
     const p = auto.play(); tries = 1;
     if (p && p.catch) p.catch(() => { ["pointerdown", "keydown", "touchend"].forEach((t) => document.addEventListener(t, once, true)); });
@@ -229,23 +239,66 @@ $("sit-up").onclick = () => { if (mall) mall.getUp(); };
 $("to-exit").onclick = () => { if (!mall) return; mall.backToExit(); $("lie").textContent = "Lie down"; $("to-exit").hidden = true; };
 $("lie").onclick = () => { if (!mall) return; const on = mall.lieDown(!mall.lying); $("lie").textContent = on ? "Get up" : "Lie down"; };
 
-// ---- Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs and in the garden. Upstairs, past 1,000 m it
-// switches off by itself ("No more running this far.") and can't come back on until you're inside 1,000 m again. ----
-var runWas = false, runNoteT = 0; // var (not let): onPlace can run while the avatar picker is still open above
-function runNote() { $("run-note").hidden = false; clearTimeout(runNoteT); runNoteT = setTimeout(() => { $("run-note").hidden = true; }, 5000); }
+// ---- Run (Bryan t1101u): a toggle, no stamina, 2x walk. Only upstairs and in the garden. t1165u: no cutoff any more. ----
 function runUi(p) {
-  const far0 = p.floor === "up" && p.exitDist >= (mall ? mall.RUN_LIMIT : 1000);
-  const zone = (p.floor === "up" || p.floor === "garden") && !p.falling && (p.runOK || far0), far = far0; // runOK is false on the escalator, lying down, on the train
-  $("run").hidden = !zone;
-  if (!zone) { $("run-note").hidden = true; }
-  if (runWas && !p.running && far) runNote();
-  $("run").setAttribute("aria-pressed", String(!!p.running)); $("run").setAttribute("aria-disabled", String(!!far));
-  runWas = !!p.running;
+  const zone = (p.floor === "up" || p.floor === "garden") && !p.falling && !p.autorun && p.runOK; // runOK is false on the escalator, lying down, on the train
+  $("run").hidden = !zone; $("run").setAttribute("aria-pressed", String(!!p.running));
 }
-$("run").onclick = () => {
-  if (!mall) return; if ($("run").getAttribute("aria-disabled") === "true") { runNote(); return; }
-  const on = mall.setRun(!mall.running); runWas = on; $("run").setAttribute("aria-pressed", String(on));
-};
+$("run").onclick = () => { if (!mall) return; const on = mall.setRun(!mall.running); $("run").setAttribute("aria-pressed", String(on)); };
+
+// ---- upstairs, far out (t1165u): help at 1,000 m, wind past the last barrier, the boost pad, the fall, the landing ----
+const AUD = "../audio-fall/";
+var sfx = (() => { // short sound effects (Frequency Weaver's originals in audio-fall/) + the looping edge wind
+  let ac = null, windSrc = null, windGain = null, windBuf = null, windEl = null; const els = {};
+  const files = { boost: "boost-whoosh.mp3", fall: "fall.mp3", boom: "landing-boom.mp3" };
+  function ready() { if (ac) { if (ac.state === "suspended") ac.resume().catch(() => {}); return; } try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; }
+    if (ac) fetch(AUD + "wind-loop.ogg").then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b)).then((buf) => { windBuf = buf; if (windWant) windOn(true); }).catch(() => { windBuf = null; }); }
+  let windWant = false;
+  function windOn(on) { windWant = on;
+    if (on) { if (windSrc || (windEl && !windEl.paused)) return;
+      if (ac && windBuf) { windGain = ac.createGain(); windGain.gain.value = 0; windGain.connect(ac.destination); windSrc = ac.createBufferSource(); windSrc.buffer = windBuf; windSrc.loop = true; windSrc.connect(windGain); windSrc.start(); windGain.gain.linearRampToValueAtTime(0.9, ac.currentTime + 1.2); }
+      else { if (!windEl) { windEl = new Audio(AUD + "wind-loop.mp3"); windEl.loop = true; windEl.volume = 0.9; } const p = windEl.play(); if (p && p.catch) p.catch(() => {}); } } // no OGG here (Safari): the MP3 loops with a tiny seam
+    else { if (windSrc) { const s = windSrc, g = windGain; windSrc = null; try { g.gain.linearRampToValueAtTime(0, ac.currentTime + 0.6); setTimeout(() => { try { s.stop(); } catch (e) {} }, 700); } catch (e) {} } if (windEl) windEl.pause(); } }
+  function play(k) { let a = els[k]; if (!a) { a = els[k] = new Audio(AUD + files[k]); a.preload = "auto"; } try { a.currentTime = 0; } catch (e) {} const p = a.play(); if (p && p.catch) p.catch(() => {}); }
+  return { ready, play, windOn, get wind() { return windWant; }, get windPlaying() { return !!windSrc || !!(windEl && !windEl.paused); } };
+})();
+["pointerdown", "keydown", "touchend"].forEach((ev) => document.addEventListener(ev, () => sfx.ready(), { capture: true, passive: true }));
+var edgeOn = false, edgeHeld = null;
+function edgeUi(p) {
+  if (typeof sfx === "undefined" || !sfx) return; // (onPlace can run before this part of the page has loaded)
+  const up = p.floor === "up";
+  $("help-run").hidden = !(up && p.help); $("boost-ask").hidden = !(up && p.onPad && !p.falling);
+  const want = up && (p.edge || p.falling); // past the last barrier: the radio stops, only wind (through the fall too)
+  if (want !== edgeOn) { edgeOn = want;
+    if (want) { const on = [...document.querySelectorAll("#stations audio")].find((a) => !a.paused); if (on) { edgeHeld = on; on.pause(); } sfx.windOn(true); }
+    else { sfx.windOn(false); radioBack(); } }
+}
+function radioBack() { const a = edgeHeld; edgeHeld = null; if (a) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } }
+$("help-run").onclick = () => { if (mall && mall.acceptHelp()) $("help-run").hidden = true; };
+$("boost-yes").onclick = () => { if (mall && mall.boost()) $("boost-ask").hidden = true; };
+// the fall: sponsor ads (approved train promos / what sponsors put up), random, up to three. None: no ad frames at all.
+const FALL_LINES = ["This fall was sponsored to you by", "also this one", "and this one"];
+var fallTimers = [];
+function sponsorAds() {
+  const out = []; spots.filter((sp) => sp.owner).forEach((sp) => { const pr = promos[sp.id], lk = looks.get(sp.id) || {};
+    const text = (pr && pr.text) || lk.bannerText || "", img = lk.bannerImg || null; if (text || img) out.push({ name: M.spotLabel(sp), text, img, test: !!(pr && pr.test) }); });
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out.slice(0, 3);
+}
+function fallShow(kind) {
+  fallHide(); if (kind !== "boost") sfx.play("fall"); // jumping off on your own: the drop sound (the boost already zipped)
+  const ads = sponsorAds(), t0 = kind === "boost" ? 2.6 : 2.0, per = 4.0, msgAt = t0 + ads.length * per + (ads.length ? 0.2 : 1.2), total = msgAt + 2.8;
+  if (mall) mall.setFallSeconds(total);
+  ads.forEach((ad, i) => fallTimers.push(setTimeout(() => { $("fa-line").textContent = FALL_LINES[i]; $("fa-name").innerHTML = esc(ad.name) + (ad.test ? '<span class="tag-test">TEST</span>' : "");
+    $("fa-text").textContent = ad.text; $("fa-text").hidden = !ad.text; const im = $("fa-img"); if (ad.img) { im.src = ad.img; im.hidden = false; } else { im.removeAttribute("src"); im.hidden = true; }
+    $("fall-ad").hidden = false; }, (t0 + i * per) * 1000)));
+  fallTimers.push(setTimeout(() => { $("fall-ad").hidden = true; $("fall-msg").hidden = false; }, msgAt * 1000));
+  window.__mallFall = { ads: ads.length, total }; // local preview / screenshots only
+}
+function fallHide() { fallTimers.forEach(clearTimeout); fallTimers = []; $("fall-ad").hidden = true; $("fall-msg").hidden = true; }
+function landed() { fallHide(); sfx.play("boom"); const b = $("boom"); b.hidden = false; b.classList.remove("go"); void b.offsetWidth; b.classList.add("go"); setTimeout(() => { b.hidden = true; }, 1300); }
+window.__mallSfx = sfx; window.__mallEdge = { get on() { return edgeOn; }, get held() { return !!edgeHeld; } }; // local preview / screenshots only
+$("z-in").onclick = () => { if (mall) mall.zoomCeiling(1); };
+$("z-out").onclick = () => { if (mall) mall.zoomCeiling(-1); };
 
 // ---- the Grimble tour train (v2): rules pop-up on boarding, flashing Disembark, two buttons at each shop stop ----
 function trainUi(st) { // st: "boarding" | true (riding) | "eject" | false

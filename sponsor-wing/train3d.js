@@ -25,7 +25,7 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   // ---------------- the route (control points) ----------------
   const pts = [], zone = [];
   const push = (p, z) => { pts.push(p); zone.push(z || "hub"); };
-  const LR = 8.5, PHI0 = 0.32; // lap radius inside each circle (shopfronts are at ~12 m)
+  const LR = (geoms[0].C.ru || 12) - 3.5, PHI0 = 0.32; // lap radius inside each circle (shopfronts are at ru; t1165u: ru 15, so 11.5)
   const loops = [];
   function lap(g, ci) { const n = 24; for (let i = 0; i <= n; i++) { const ph = Math.PI - PHI0 - (2 * Math.PI - 2 * PHI0) * i / n; push(UV(g, LR * Math.cos(ph), LR * Math.sin(ph)), "lap" + ci); } }
   const corIn = (g, ci) => { push(Q(g, -2.2, 3.2)); push(Q(g, 0, 3.2), "cor"); push(Q(g, 3, 2.8), "cor"); push(Q(g, 6, 2.4), "cor"); };
@@ -38,9 +38,12 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   const [g1, g2, g3] = geoms;
   push(P(3.0, 2.3), "station"); push(P(1.0, 2.3), "station"); push(P(-1.5, 2.3));
   corIn(g1, 1); lap(g1, 1); corOut(g1);
-  push(V3(-2.2, Y, 6.0)); loopDeLoop(0, 6.0, [1, 0], [0, -0.7], 1.9); push(V3(2.3, Y, 5.3));
+  // the hops across the hub between circles. t1165u: the hub is bigger (apothem 9 -> 20), so these points scale with it
+  // (the loops stay the same size) and keep clear of the big fountain in the middle.
+  const k9 = L.HUB.apothem / 9;
+  push(V3(-2.2 * k9, Y, 6.0 * k9)); loopDeLoop(0, 6.0 * k9, [1, 0], [0, -0.7], 1.9); push(V3(2.3 * k9, Y, 5.3 * k9));
   corIn(g2, 2); lap(g2, 2); corOut(g2);
-  push(V3(6.55, Y, -0.5)); loopDeLoop(6.3, -2.2, [0, -1], [-0.7, 0], 1.6); push(V3(5.6, Y, -4.2));
+  push(V3(6.55 * k9, Y, -0.5 * k9)); loopDeLoop(6.3 * k9, -2.2 * k9, [0, -1], [-0.7, 0], 1.6); push(V3(5.6 * k9, Y, -4.2 * k9));
   corIn(g3, 3); lap(g3, 3); corOut(g3, false);
   push(P(4.6, 2.3), "station");
   const curve = new THREE.CatmullRomCurve3(pts, true, "centripetal", 0.5); curve.arcLengthDivisions = 6000;
@@ -72,7 +75,10 @@ export function buildTrain(scene, K, geoms, opt = {}) {
   // posts: from the floor to the spine, every ~3.4 m where the track runs level (none on the loops or over the deck)
   const posts = [];
   { const pg = new THREE.CylinderGeometry(0.07, 0.09, 1, 10);
-    for (let s = 1.7; s < LEN; s += 3.4) { const q = at(s); if (q.inLoop || q.up.y < 0.97 || q.zone === "station") continue;
+    // t1165u: no posts in the walk-in lane of the art gallery's grand doorway
+    const EF = L.entranceFrame(), GD = L.ENTRANCE.doors.find((d) => d.grand), gp = GD ? [EF.m[0] + EF.al[0] * GD.offset, EF.m[1] + EF.al[1] * GD.offset] : null;
+    const inLane = (x, z) => gp && Math.abs((x - gp[0]) * EF.al[0] + (z - gp[1]) * EF.al[1]) < GD.grand.w / 2 + 0.9 && ((x - gp[0]) * EF.inward[0] + (z - gp[1]) * EF.inward[1]) < 12;
+    for (let s = 1.7; s < LEN; s += 3.4) { const q = at(s); if (q.inLoop || q.up.y < 0.97 || q.zone === "station" || inLane(q.p.x, q.p.z)) continue;
       const h = q.p.y - 0.34; const m = new THREE.Mesh(pg, postM); m.scale.set(1, h, 1); m.position.set(q.p.x, h / 2, q.p.z); scene.add(m);
       posts.push([q.p.x, q.p.z]); box(q.p.x, 0.02, q.p.z, 0.36, 0.04, 0.36, mat(PAL.ink)); } }
 

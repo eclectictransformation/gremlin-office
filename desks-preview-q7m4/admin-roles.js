@@ -1,6 +1,6 @@
 /* Desks main admin: Add person with role tiles + the "Mall & roles" tab. LOCAL BUILD (Bryan's go: t1154u, Nov 30 2026).
    Tiles (pick any): Employee (their desk + the employee office), Sponsor (the existing Sponsor switch), Artist (art gallery
-   walls), Investor (employee office access; ceiling content comes later).
+   walls), Investor (employee office access + a mall ceiling panel, t1165u).
    Live needs, before it does anything new: db-not-applied/20261130200000_desks_roles_gallery.sql and the
    admin-create-account edge function (functions-not-deployed/). NEITHER IS APPLIED OR DEPLOYED. Until they are:
      - "Make account" and the Employee / Artist / Investor tiles say "isn't set up on Desks yet" and change nothing;
@@ -14,7 +14,7 @@
     { key: "employee", label: "Employee", note: "Their own desk and the employee office" },
     { key: "sponsor", label: "Sponsor", note: "Turns on the Sponsor switch: the mall and a shop spot" },
     { key: "artist", label: "Artist", note: "Wall sections in the art gallery" },
-    { key: "investor", label: "Investor", note: "Employee office access (ceiling content comes later)" }
+    { key: "investor", label: "Investor", note: "Employee office access and a mall ceiling panel" }
   ];
   var CIRCLES = [{ key: "contractors", first: 1 }, { key: "retail", first: 11 }, { key: "food", first: 21 }];
   var SPOT = /^(contractors|retail|food)-([1-9]|10)$/;
@@ -177,7 +177,7 @@
     var h = (api.demo ? '<p class="muted"><b>Local preview only.</b> Nothing here is saved to the Desks database.</p>' : "") +
       (P.rolesReady ? "" : '<p class="muted"><b>Live today:</b> the Sponsor tile, spots and the train promo / shop screen Show it work. The Employee, Artist and Investor tiles, Make account and the art gallery need the new database step and the admin-create-account function. Neither is applied yet, so those say so and change nothing.</p>');
     // 1. people + roles
-    h += '<div class="card"><h2>People and roles</h2><p class="muted">Tap tiles, then Save roles. Employee or Investor gives Office access (Investor ceiling content comes later). With both off, Office access goes off. Your own Office access never goes off here.</p>';
+    h += '<div class="card"><h2>People and roles</h2><p class="muted">Tap tiles, then Save roles. Employee or Investor gives Office access. Investors can also put up a mall ceiling panel (it waits for your Show it). With both off, Office access goes off. Your own Office access never goes off here.</p>';
     h += people.map(function (p) {
       var sel = { employee: p.employee, sponsor: p.sponsor, artist: p.artist, investor: p.investor };
       return '<div class="role-person" data-person="' + esc(p.user_id) + '"><div class="row" style="justify-content:space-between"><div><b>' + esc(p.name) + "</b>" + (p.is_admin ? " (you)" : "") + '<br><span class="muted">' + esc(p.email || p.login_id || "") + "</span></div>" +
@@ -192,6 +192,15 @@
     }).join("") + "</div></div>";
     // 3. Show it
     var waiting = g ? g.pieces.filter(function (p) { return p.status === "waiting"; }) : [];
+    // t1165u: investor ceiling panels (one per investor; the mall rotates up to 3 shown ones over the fountains)
+    var CE = window.DesksCeiling, ceilHtml = "", cl = null;
+    if (!CE) ceilHtml = '<p class="muted">Ceiling panels didn\'t load.</p>';
+    else { try { cl = await (api.demo ? CE.mock : CE.live).adminList(); } catch (e) { ceilHtml = '<p class="muted">' + esc(e.message) + "</p>"; }
+      if (cl) ceilHtml = (cl.length ? cl.map(function (c) {
+        return '<div class="pin-row"><span class="thumb" style="background-image:url(&quot;' + esc(c.src || "") + '&quot;)"></span><div><b>' + esc((by[c.investor] && by[c.investor].name) || c.name || "Investor") + "</b> " +
+          (c.status === "showing" ? "(showing)" : "(waiting)") + '<br><span class="muted">' + (c.w ? c.w + " &times; " + c.h + " px" : "") + (c.link ? " &middot; " + esc(c.link) : "") + "</span>" +
+          '<div class="row">' + (c.status === "showing" ? "" : '<button type="button" class="small" data-cshow="' + esc(c.id) + '">Show it</button>') + '<button type="button" class="warn small" data-cdown="' + esc(c.id) + '">Take down and delete</button></div></div></div>';
+      }).join("") : '<p class="muted">Nothing waiting.</p>') + '<p class="muted">Up to ' + CE.MAX_SHOWN + " shown panels take turns on the ceilings over the fountains.</p>"; }
     var name = function (id) { return (by[id] && by[id].name) || (g && g.artists[id] && g.artists[id].display_name) || "Someone"; };
     var scr = function (x) { if (!x) return "Nothing"; var a = []; if (x.podcast) a.push("Podcast: " + esc(x.podcast)); if (x.website) a.push("Website: " + esc(x.website)); (x.links || []).forEach(function (l) { a.push(esc(l.label || "Link") + ": " + esc(l.url)); }); return a.join("<br>") || "Nothing"; };
     h += '<div class="card"><h2>Waiting for you (Show it)</h2>' +
@@ -204,6 +213,7 @@
         return '<div class="pin-row"><div><b>' + esc(name(q.owner)) + "</b> " + (q.kind === "promo" ? "train promo" : "shop screen") + '<div class="notice" style="white-space:pre-wrap">' + (q.kind === "promo" ? esc(q.pending) : scr(q.pending)) + "</div>" +
           '<div class="row"><button type="button" class="small" data-tshow="' + esc(q.owner) + '" data-tkind="' + q.kind + '">Show it</button><button type="button" class="warn small" data-tdown="' + esc(q.owner) + '" data-tkind="' + q.kind + '">Take down and delete</button></div></div></div>';
       }).join("") : '<p class="muted">Nothing waiting.</p>') +
+      "<h3>Investor ceiling panels</h3>" + ceilHtml + 
       "<h3>Pictures people put up</h3><p class=\"muted\">" + esc(api.picturesNote) + "</p></div>";
     // 4. gallery walls
     h += '<div class="card"><h2>Art gallery walls</h2>' + (!g ? '<p class="muted">The art gallery isn\'t set up on Desks yet.</p>' :
@@ -231,6 +241,9 @@
     root.querySelectorAll("[data-spot]").forEach(function (s) { s.onchange = async function () { try { await api.setSpot(s.dataset.spot, s.value || null); ctx.toast("Spot saved"); } catch (e) { err(e); } redo(); }; });
     root.querySelectorAll("[data-gshow]").forEach(function (b) { b.onclick = async function () { try { await api.galleryShow(b.dataset.gshow); ctx.toast("It's on the wall"); } catch (e) { err(e); } redo(); }; });
     root.querySelectorAll("[data-gdown]").forEach(function (b) { b.onclick = async function () { if (!confirm("Take this piece down and delete it?")) return; try { await api.galleryTakeDown(b.dataset.gdown); } catch (e) { err(e); } redo(); }; });
+    var CEa = window.DesksCeiling ? (api.demo ? window.DesksCeiling.mock : window.DesksCeiling.live) : null;
+    root.querySelectorAll("[data-cshow]").forEach(function (b) { b.onclick = async function () { try { await CEa.adminShow(b.dataset.cshow); ctx.toast("It's on the ceiling"); } catch (e) { err(e); } redo(); }; });
+    root.querySelectorAll("[data-cdown]").forEach(function (b) { b.onclick = async function () { if (!confirm("Take this panel down and delete it?")) return; try { await CEa.adminTakeDown(b.dataset.cdown); } catch (e) { err(e); } redo(); }; });
     root.querySelectorAll("[data-tshow]").forEach(function (b) { b.onclick = async function () { try { await api.showTrain(b.dataset.tshow, b.dataset.tkind); } catch (e) { err(e); } redo(); }; });
     root.querySelectorAll("[data-tdown]").forEach(function (b) { b.onclick = async function () { if (!confirm("Take this down and delete it?")) return; try { await api.takeDownTrain(b.dataset.tdown, b.dataset.tkind); } catch (e) { err(e); } redo(); }; });
     root.querySelectorAll("[data-wall]").forEach(function (s) { s.onchange = async function () { try { await api.galleryAssign(s.dataset.wall, s.value || null); ctx.toast("Wall saved"); } catch (e) { err(e); } redo(); }; });
