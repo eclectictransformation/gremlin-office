@@ -11,9 +11,10 @@
   /* ------------------------------------------------------------------ */
   var EXPLORE_TILES = [
     {
-      /* Bryan t1022u/t1026u: top of Here to explore. His copy only. No kicker given, so none is shown. Anyone can walk the mall. */
+      /* Bryan t1022u/t1026u: top of Here to explore. His copy only. No kicker given, so none is shown. Anyone can walk the mall.
+         Bryan t1215s4515 (Dec 1): moved off Explorer — the welcome doors now have a wide tile at the top. Keep this entry hidden so the original copy is still here. */
       id: "mall",
-      enabled: true,
+      enabled: false,
       title: "Mall",
       blurb: "Take a wander around something a little bit different, a way to see who supports the platform, listen to some music, maybe look at some clouds.",
       href: "sponsor-wing/",

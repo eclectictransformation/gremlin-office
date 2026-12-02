@@ -259,6 +259,43 @@ h1 {
   text-align: center;
 }
 
+/* Wide mall invitation at the top of the doors welcome (Bryan t1215s4515). */
+.mall-walk {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.9rem 1.15rem;
+  width: 100%;
+  max-width: 54rem;
+  margin: 0 auto 1.15rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: 0.85rem 1.15rem;
+  box-shadow: 4px 4px 0 var(--clay);
+  text-align: left;
+  color: inherit;
+  text-decoration: none;
+}
+.mall-walk img {
+  width: 64px;
+  height: 60px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.mall-walk h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: clamp(1.2rem, 3.4vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--moss);
+}
+@media (min-width: 800px) {
+  .mall-walk { padding: 1rem 1.4rem; margin-bottom: 1.25rem; }
+  .mall-walk img { width: 80px; height: 75px; }
+}
+
 /* Three doors + inner tiles */
 .doors {
   display: grid;
@@ -457,7 +494,7 @@ button.door { width: 100%; }
   .play { height: 250px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hero, .card, .door, .tile, .placeholder {
+  .hero, .card, .door, .tile, .mall-walk, .placeholder {
     animation: rise 0.45s ease-out;
   }
   .door:nth-child(2), .tile:nth-child(2) { animation-delay: 0.06s; }
@@ -465,7 +502,7 @@ button.door { width: 100%; }
   .tile:nth-child(4) { animation-delay: 0.16s; }
   .tile:nth-child(5) { animation-delay: 0.2s; }
   .tile:nth-child(6) { animation-delay: 0.24s; }
-  .btn, .enter, .door, .tile {
+  .btn, .enter, .door, .tile, .mall-walk {
     transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   }
   .btn:hover, .btn:active, .enter:hover, .enter:active {
@@ -475,6 +512,10 @@ button.door { width: 100%; }
   .door:hover, .tile:hover:not(.soon) {
     transform: translate(1px, 1px);
     box-shadow: 3px 3px 0 var(--forest);
+  }
+  .mall-walk:hover {
+    transform: translate(1px, 1px);
+    box-shadow: 3px 3px 0 var(--clay);
   }
 }
 @keyframes rise {
